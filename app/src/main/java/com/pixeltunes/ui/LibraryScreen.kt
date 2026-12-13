@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -30,6 +31,7 @@ import com.pixeltunes.data.db.TrackEntity
 import com.pixeltunes.data.provider.toMediaItem
 import com.pixeltunes.ui.components.PText
 import com.pixeltunes.ui.components.PixelButton
+import com.pixeltunes.ui.components.pixelGlass
 import com.pixeltunes.ui.theme.Pal
 import kotlinx.coroutines.launch
 
@@ -62,12 +64,17 @@ fun LibraryScreen() {
 
     val list = if (tab == 0) local else saved
 
-    Column(Modifier.fillMaxSize().padding(12.dp)) {
-        PText("PIXELTUNES", size = 22.sp, color = Pal.Yellow, bold = true)
-        Spacer(Modifier.height(8.dp))
+    Column(Modifier.fillMaxSize().padding(14.dp)) {
+        PText("PIXELTUNES", size = 24.sp, color = Pal.Yellow, bold = true)
+        PText(
+            if (tab == 0) "${local.size} local track(s)" else "${saved.size} saved track(s)",
+            size = 11.sp,
+            color = Pal.TextDim
+        )
+        Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PixelButton("DEVICE", { tab = 0 }, color = if (tab == 0) Pal.Red else Pal.Plum)
-            PixelButton("SAVED", { tab = 1 }, color = if (tab == 1) Pal.Red else Pal.Plum)
+            PixelButton("DEVICE", { tab = 0 }, color = if (tab == 0) Pal.Red else Pal.Ink)
+            PixelButton("SAVED", { tab = 1 }, color = if (tab == 1) Pal.Red else Pal.Ink)
             PixelButton(if (scanning) "..." else "SCAN", { scan() }, color = Pal.Blue)
         }
         Spacer(Modifier.height(12.dp))
@@ -75,8 +82,13 @@ fun LibraryScreen() {
             PText(
                 if (tab == 0) "No songs found. Allow audio permission, then press SCAN."
                 else "Nothing saved yet. Use + on a result in FIND.",
-                color = Pal.Lavender
+                color = Pal.TextDim,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pixelGlass(fill = Pal.GlassDark, border = Pal.RimLight, thickness = 1.dp, shadow = false)
+                    .padding(12.dp)
             )
+            Spacer(Modifier.height(8.dp))
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(list, key = { _, t -> t.id }) { i, t ->

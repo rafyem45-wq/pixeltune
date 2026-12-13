@@ -20,8 +20,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.pixeltunes.ui.components.PText
 import com.pixeltunes.ui.components.PixelCover
-import com.pixeltunes.ui.components.pixelBox
 import com.pixeltunes.ui.components.pixelClickable
+import com.pixeltunes.ui.components.pixelGlass
 import com.pixeltunes.ui.theme.Pal
 
 fun requiredPermissions(): Array<String> =
@@ -52,17 +52,26 @@ fun TrackRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .pixelBox(fill = Pal.Black, border = Pal.Gray)
+            .pixelGlass(
+                fill = Pal.GlassMid,
+                border = Pal.RimLight,
+                rim = Pal.RimStrong,
+                thickness = 2.dp,
+                shadow = true
+            )
             .pixelClickable(onClick = onClick)
-            .padding(8.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         PixelCover(coverUrl, 48.dp)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            PText(title.ifBlank { "Unknown" }, bold = true, maxLines = 1)
-            PText(subtitle, size = 12.sp, color = Pal.Silver, maxLines = 1)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            PText(title.ifBlank { "Unknown" }, bold = true, maxLines = 1, color = Pal.Cream)
+            if (subtitle.isNotBlank()) {
+                PText(subtitle, size = 12.sp, color = Pal.TextDim, maxLines = 1)
+            }
         }
+        Spacer(Modifier.width(8.dp))
         trailing()
     }
 }

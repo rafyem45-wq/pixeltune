@@ -10,6 +10,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "MediaPreparer"
+private const val DIAG_TAG = "PixelTunesDiag"
 
 data class PreparedTrack(
     val track: TrackEntity,
@@ -37,6 +38,11 @@ class MediaPreparer(
     ): PreparedTrack {
         if (input.isLocal) return PreparedTrack(input, emptyList())
         var track = input
+
+        Log.d(
+            DIAG_TAG,
+            "prepare() start id=${track.id} title='${track.title}' artist='${track.artist}' provider=${track.provider} forceRefresh=$forceRefresh excluded=${excludeUrls.size}"
+        )
 
         if (!forceRefresh && excludeUrls.isNotEmpty()) {
             val now = System.currentTimeMillis()
@@ -115,10 +121,18 @@ class MediaPreparer(
                 TAG,
                 "Prepared id=${track.id} sources=${sources.size} chosenProvider=${chosen.provider} preview=${chosen.isPreview}"
             )
+            Log.d(
+                DIAG_TAG,
+                "prepare() SUCCESS id=${track.id} sources=${sources.size} mime=${chosen.mimeType} bitrate=${chosen.bitrate} url=${chosen.url.take(120)}"
+            )
         } else {
             Log.w(
                 TAG,
                 "No playable source found for id=${track.id} title='${track.title}' artist='${track.artist}' provider=${track.provider} hasPreview=${!track.previewUrl.isNullOrBlank()} excluded=${excludeUrls.size}"
+            )
+            Log.w(
+                DIAG_TAG,
+                "prepare() FAILED id=${track.id} title='${track.title}' artist='${track.artist}' storedUrl=${!track.streamUrl.isNullOrBlank()} previewUrl=${!track.previewUrl.isNullOrBlank()}"
             )
         }
 

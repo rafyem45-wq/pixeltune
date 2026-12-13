@@ -35,6 +35,7 @@ import com.pixeltunes.ui.components.PText
 import com.pixeltunes.ui.components.PixelButton
 import com.pixeltunes.ui.components.PixelCover
 import com.pixeltunes.ui.components.PixelProgressBar
+import com.pixeltunes.ui.components.pixelGlass
 import com.pixeltunes.ui.theme.Pal
 
 data class LrcLine(val timeMs: Long, val text: String)
@@ -80,20 +81,23 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                .pixelGlass(fill = Pal.GlassMid, border = Pal.RimLight, thickness = 1.dp, shadow = false)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 PText(
                     ui.provider.ifBlank { "NOW PLAYING" }.substringBefore('+').uppercase(),
-                    size = 11.sp,
-                    color = Pal.Lavender,
+                    size = 12.sp,
+                    color = Pal.Cream,
                     bold = true,
                     maxLines = 1
                 )
                 if (ui.previewOnly) {
-                    PText("PREVIEW", size = 10.sp, color = Pal.Orange, bold = true)
+                    PText("PREVIEW ONLY", size = 10.sp, color = Pal.Orange, bold = true)
                 } else if (ui.hasMedia) {
                     PText("FULL STREAM", size = 10.sp, color = Pal.Lime, bold = true)
                 }
@@ -104,16 +108,16 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     { settings.setVisualizerEnabled(!vizEnabled) },
                     color = if (vizEnabled) Pal.Lime else Pal.Plum
                 )
-                PixelButton("X", onClose, color = Pal.Plum)
+                PixelButton("X", onClose, color = Pal.Gray)
             }
         }
         Spacer(Modifier.height(10.dp))
 
         BoxWithConstraints(
-            Modifier.fillMaxWidth().weight(0.42f),
+            Modifier.fillMaxWidth().weight(0.40f),
             contentAlignment = Alignment.Center
         ) {
-            val cover = minOf(maxWidth - 8.dp, maxHeight - 8.dp, 320.dp).coerceAtLeast(96.dp)
+            val cover = minOf(maxWidth - 8.dp, maxHeight - 8.dp, 312.dp).coerceAtLeast(96.dp)
             PixelCover(ui.coverUrl, cover)
         }
 
@@ -121,20 +125,31 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         PText(
             ui.title.ifBlank { "..." },
             size = 19.sp,
+            color = Pal.Cream,
             bold = true,
             maxLines = 2,
             textAlign = TextAlign.Center
         )
-        PText(ui.artist, size = 14.sp, color = Pal.Silver, maxLines = 1)
+        Spacer(Modifier.height(2.dp))
+        PText(ui.artist, size = 14.sp, color = Pal.TextDim, maxLines = 1)
         if (ui.album.isNotBlank()) {
             val detail = listOf(ui.album, if (ui.releaseYear > 0) ui.releaseYear.toString() else "")
                 .filter { it.isNotBlank() }
                 .joinToString(" · ")
-            PText(detail, size = 11.sp, color = Pal.Lavender, maxLines = 1)
+            Spacer(Modifier.height(2.dp))
+            PText(detail, size = 11.sp, color = Pal.Blue, maxLines = 1)
         }
         if (ui.buffering) {
-            Spacer(Modifier.height(4.dp))
-            PText("BUFFERING...", size = 11.sp, color = Pal.Blue, bold = true)
+            Spacer(Modifier.height(6.dp))
+            PText(
+                "BUFFERING...",
+                size = 11.sp,
+                color = Pal.Blue,
+                bold = true,
+                modifier = Modifier
+                    .pixelGlass(fill = Pal.GlassDark, border = Pal.RimBlue, thickness = 1.dp, shadow = false)
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            )
         }
 
         Spacer(Modifier.height(10.dp))
@@ -156,9 +171,10 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             progress = if (ui.durationMs > 0) ui.positionMs.toFloat() / ui.durationMs else 0f,
             onSeek = { f -> app.player.seekTo((f * ui.durationMs).toLong()) }
         )
+        Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            PText(fmt(ui.positionMs), size = 12.sp, color = Pal.Silver)
-            PText(fmt(ui.durationMs), size = 12.sp, color = Pal.Silver)
+            PText(fmt(ui.positionMs), size = 12.sp, color = Pal.TextDim)
+            PText(fmt(ui.durationMs), size = 12.sp, color = Pal.TextDim)
         }
 
         Spacer(Modifier.height(10.dp))
@@ -183,22 +199,28 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         }
 
         Spacer(Modifier.height(12.dp))
-        Column(Modifier.weight(1f).fillMaxWidth()) {
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .pixelGlass(fill = Pal.GlassDark, border = Pal.RimLight, thickness = 2.dp, shadow = true)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
             when {
                 lines.isNotEmpty() -> LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     itemsIndexed(lines) { i, l ->
                         PText(
                             l.text.ifBlank { "..." },
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                             size = if (i == current) 16.sp else 13.sp,
-                            color = if (i == current) Pal.Yellow else Pal.Silver,
+                            color = if (i == current) Pal.Yellow else Pal.TextDim,
                             bold = i == current,
                             textAlign = TextAlign.Center
                         )
                     }
                 }
                 !lyrics.isNullOrBlank() -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    PText(lyrics ?: "", size = 13.sp, color = Pal.Silver, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                    PText(lyrics ?: "", size = 13.sp, color = Pal.TextDim, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 }
                 else -> PText("no lyrics", color = Pal.Lavender, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
             }

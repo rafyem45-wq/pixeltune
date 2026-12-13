@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,6 +28,7 @@ import com.pixeltunes.data.provider.toMediaItem
 import com.pixeltunes.ui.components.PText
 import com.pixeltunes.ui.components.PixelButton
 import com.pixeltunes.ui.components.PixelTextField
+import com.pixeltunes.ui.components.pixelGlass
 import com.pixeltunes.ui.theme.Pal
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -62,14 +64,35 @@ fun SearchScreen() {
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().padding(14.dp)) {
         PText("FIND", size = 24.sp, color = Pal.Yellow, bold = true)
+        PText("streams & previews across enabled sources", size = 11.sp, color = Pal.TextDim)
         Spacer(Modifier.height(10.dp))
         PixelTextField(query, { query = it }, "song or artist...")
-        Spacer(Modifier.height(14.dp))
-        if (loading) PText("searching...", color = Pal.Blue)
-        message?.let { PText(it, color = Pal.Lavender) }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(12.dp))
+        if (loading) {
+            PText(
+                "searching...",
+                color = Pal.Blue,
+                bold = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pixelGlass(fill = Pal.GlassDark, border = Pal.RimBlue, thickness = 1.dp, shadow = false)
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+        message?.let {
+            PText(
+                it,
+                color = Pal.TextDim,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pixelGlass(fill = Pal.GlassDark, border = Pal.RimLight, thickness = 1.dp, shadow = false)
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            )
+            Spacer(Modifier.height(8.dp))
+        }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(results, key = { "${it.provider}:${it.remoteId}" }) { t ->
                 val sub = listOf(t.artist, t.album ?: "").filter { it.isNotBlank() }.joinToString(" - ")

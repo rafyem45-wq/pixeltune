@@ -2,9 +2,11 @@ package com.pixeltunes.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -25,6 +27,7 @@ import com.pixeltunes.ui.components.PText
 import com.pixeltunes.ui.components.PixelButton
 import com.pixeltunes.ui.components.PixelTextField
 import com.pixeltunes.ui.components.PixelToggle
+import com.pixeltunes.ui.components.pixelGlass
 import com.pixeltunes.ui.theme.Pal
 import kotlinx.coroutines.delay
 
@@ -54,75 +57,89 @@ fun SettingsScreen() {
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         PText("SETTINGS", size = 24.sp, color = Pal.Yellow, bold = true)
-        Spacer(Modifier.height(10.dp))
 
-        PText("DATA", color = Pal.Blue, bold = true)
-        PixelToggle("Wi-Fi only (block mobile data)", wifiOnly) { settings.setWifiOnly(it) }
-        PText("Downloaded this session: ${session / 1024} KB", size = 12.sp, color = Pal.Silver)
-        PText("HTTP cache: ${cacheSize / 1024} KB", size = 12.sp, color = Pal.Silver)
-        Spacer(Modifier.height(4.dp))
-        PixelButton("CLEAR HTTP CACHE", {
-            try { c.client.cache?.evictAll() } catch (e: Exception) { }
-        }, color = Pal.Brown)
-
-        Spacer(Modifier.height(16.dp))
-        PText("SOURCES", color = Pal.Blue, bold = true)
-        c.catalog.names.forEach { name ->
-            PixelToggle(name, name in providers) { settings.setProvider(name, it) }
+        GlassSection("DATA") {
+            PixelToggle("Wi-Fi only (block mobile data)", wifiOnly) { settings.setWifiOnly(it) }
+            PText("Downloaded this session: ${session / 1024} KB", size = 12.sp, color = Pal.TextDim)
+            PText("HTTP cache: ${cacheSize / 1024} KB", size = 12.sp, color = Pal.TextDim)
+            Spacer(Modifier.height(4.dp))
+            PixelButton("CLEAR HTTP CACHE", {
+                try { c.client.cache?.evictAll() } catch (e: Exception) { }
+            }, color = Pal.Brown)
         }
-        PText(
-            "YouTube Music / Piped resolve full-length audio. Spotify enriches metadata when credentials are set.",
-            size = 12.sp,
-            color = Pal.Silver
-        )
 
-        Spacer(Modifier.height(16.dp))
-        PText("SPOTIFY (optional)", color = Pal.Blue, bold = true)
-        PText("Client ID", size = 12.sp, color = Pal.Silver)
-        PixelTextField(spotifyId, { settings.setSpotifyClientId(it.trim()) }, "spotify client id")
-        Spacer(Modifier.height(6.dp))
-        PText("Client secret", size = 12.sp, color = Pal.Silver)
-        PixelTextField(spotifySecret, { settings.setSpotifyClientSecret(it.trim()) }, "spotify client secret")
-        PText(
-            "Leave empty to disable enrichment. Missing credentials never block playback.",
-            size = 12.sp,
-            color = Pal.Silver
-        )
-
-        Spacer(Modifier.height(16.dp))
-        PText("PIPED INSTANCES", color = Pal.Blue, bold = true)
-        PText("Comma-separated API base URLs. Tried in order with automatic failover.", size = 12.sp, color = Pal.Silver)
-        PixelTextField(pipedInstances, { settings.setPipedInstances(it) }, "https://pipedapi.example")
-        Spacer(Modifier.height(6.dp))
-        PText("CUSTOM RESOLVER ENDPOINTS", size = 12.sp, color = Pal.Silver)
-        PixelTextField(customResolvers, { settings.setCustomResolvers(it) }, "https://my-piped-api.example")
-
-        Spacer(Modifier.height(16.dp))
-        PText("VISUALIZER", color = Pal.Blue, bold = true)
-        PixelToggle("Cava-style spectrum bars", vizEnabled) { on ->
-            settings.setVisualizerEnabled(on)
+        GlassSection("SOURCES") {
+            c.catalog.names.forEach { name ->
+                PixelToggle(name, name in providers) { settings.setProvider(name, it) }
+            }
+            PText(
+                "YouTube Music / Piped resolve full-length audio. Spotify enriches metadata when credentials are set.",
+                size = 12.sp,
+                color = Pal.TextDim
+            )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PixelButton("BARS $vizBars", {
-                val values = listOf(16, 24, 32, 48, 64)
-                val next = values[(values.indexOf(vizBars).coerceAtLeast(0) + 1) % values.size]
-                settings.setVisualizerBars(next)
-            }, color = Pal.Plum)
-            PixelButton("INT ${"%.1f".format(vizIntensity)}", {
-                val values = listOf(0.6f, 1f, 1.5f, 2f)
-                val idx = values.indexOfFirst { it >= vizIntensity }
-                val next = values[((if (idx < 0) 0 else idx) + 1) % values.size]
-                settings.setVisualizerIntensity(next)
-            }, color = Pal.Plum)
+
+        GlassSection("SPOTIFY (optional)") {
+            PText("Client ID", size = 12.sp, color = Pal.TextDim)
+            PixelTextField(spotifyId, { settings.setSpotifyClientId(it.trim()) }, "spotify client id")
+            Spacer(Modifier.height(4.dp))
+            PText("Client secret", size = 12.sp, color = Pal.TextDim)
+            PixelTextField(spotifySecret, { settings.setSpotifyClientSecret(it.trim()) }, "spotify client secret")
+            PText(
+                "Leave empty to disable enrichment. Missing credentials never block playback.",
+                size = 12.sp,
+                color = Pal.TextDim
+            )
         }
-        PText(
-            "Smooth playback-synced spectrum bars. Default is off to save battery.",
-            size = 12.sp,
-            color = Pal.Silver
-        )
+
+        GlassSection("PIPED INSTANCES") {
+            PText("Comma-separated API base URLs. Tried in order with automatic failover.", size = 12.sp, color = Pal.TextDim)
+            PixelTextField(pipedInstances, { settings.setPipedInstances(it) }, "https://pipedapi.example")
+            Spacer(Modifier.height(4.dp))
+            PText("CUSTOM RESOLVER ENDPOINTS", size = 12.sp, color = Pal.TextDim)
+            PixelTextField(customResolvers, { settings.setCustomResolvers(it) }, "https://my-piped-api.example")
+        }
+
+        GlassSection("VISUALIZER") {
+            PixelToggle("Cava-style spectrum bars", vizEnabled) { on ->
+                settings.setVisualizerEnabled(on)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PixelButton("BARS $vizBars", {
+                    val values = listOf(16, 24, 32, 48, 64)
+                    val next = values[(values.indexOf(vizBars).coerceAtLeast(0) + 1) % values.size]
+                    settings.setVisualizerBars(next)
+                }, color = Pal.Plum)
+                PixelButton("INT ${"%.1f".format(vizIntensity)}", {
+                    val values = listOf(0.6f, 1f, 1.5f, 2f)
+                    val idx = values.indexOfFirst { it >= vizIntensity }
+                    val next = values[((if (idx < 0) 0 else idx) + 1) % values.size]
+                    settings.setVisualizerIntensity(next)
+                }, color = Pal.Plum)
+            }
+            PText(
+                "Smooth playback-synced spectrum bars. Default is off to save battery.",
+                size = 12.sp,
+                color = Pal.TextDim
+            )
+        }
+    }
+}
+
+@Composable
+private fun GlassSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .pixelGlass(fill = Pal.GlassMid, border = Pal.RimLight, thickness = 2.dp, shadow = true)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        PText(title, color = Pal.Blue, bold = true, size = 13.sp)
+        content()
     }
 }

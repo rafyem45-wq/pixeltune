@@ -40,6 +40,7 @@ fun CavaVisualizer(
 ) {
     val safeBars = bars.coerceAtLeast(1)
     val current = remember(safeBars) { FloatArray(safeBars) }
+    val peaks = remember(safeBars) { FloatArray(safeBars) }
     var tick by remember { mutableIntStateOf(0) }
     val latestPos by rememberUpdatedState(positionMs)
     val latestDur by rememberUpdatedState(durationMs)
@@ -47,6 +48,7 @@ fun CavaVisualizer(
     LaunchedEffect(enabled, isPlaying, safeBars, intensity, sessionId, refreshKey) {
         if (!enabled) {
             current.fill(0f)
+            peaks.fill(0f)
             tick++
             return@LaunchedEffect
         }
@@ -94,10 +96,16 @@ fun CavaVisualizer(
                         0f
                     }
                     val cur = current[i]
-                    current[i] = if (target > cur) {
+                    val nextLevel = if (target > cur) {
                         cur + (target - cur) * (0.28f + intensity * 0.14f).coerceAtMost(0.75f)
                     } else {
                         (cur - dt * (0.85f + intensity * 0.45f)).coerceAtLeast(0f)
+                    }
+                    current[i] = nextLevel
+                    peaks[i] = if (nextLevel >= peaks[i]) {
+                        nextLevel
+                    } else {
+                        (peaks[i] - dt * 0.32f).coerceAtLeast(nextLevel)
                     }
                 }
                 tick++
@@ -108,23 +116,41 @@ fun CavaVisualizer(
     Canvas(
         modifier
             .fillMaxWidth()
-            .height(72.dp)
+            .height(74.dp)
+            .pixelGlass(
+                fill = Pal.GlassDark,
+                border = Pal.RimBlue,
+                rim = Pal.RimLight,
+                thickness = 2.dp,
+                shadow = true
+            )
+            .padding(4.dp)
     ) {
         tick
         val gap = 2.dp.toPx()
-        val frame = 2.dp.toPx()
         val barWidth = ((size.width - gap * (safeBars - 1)) / safeBars).coerceAtLeast(1f)
-        drawRect(Pal.Black, topLeft = Offset.Zero, size = size)
+        val gridRows = 3
+        for (row in 1..gridRows) {
+            val gy = size.height * (row.toFloat() / (gridRows + 1))
+            drawRect(Pal.GridLine, topLeft = Offset(0f, gy), size = Size(size.width, 1.dp.toPx()))
+        }
+        val peakPx = 2.dp.toPx()
         for (i in 0 until safeBars) {
             val level = current[i].coerceIn(0f, 1f)
-            val h = (level * (size.height - frame * 2)).coerceAtLeast(2.dp.toPx())
+            val h = (level * size.height).coerceAtLeast(2.dp.toPx())
             val x = i * (barWidth + gap)
             val lowH = h / 3f
             val midH = h / 3f
             val highH = h - lowH - midH
-            drawRect(low, Offset(x, size.height - lowH), Size(barWidth, lowH))
-            drawRect(mid, Offset(x, size.height - lowH - midH), Size(barWidth, midH))
-            drawRect(high, Offset(x, size.height - h), Size(barWidth, highH))
+            drawRect(low.copy(alpha = 0.88f), Offset(x, size.height - lowH), Size(barWidth, lowH))
+            drawRect(mid.copy(alpha = 0.90f), Offset(x, size.height - lowH - midH), Size(barWidth, midH))
+            drawRect(high.copy(alpha = 0.92f), Offset(x, size.height - h), Size(barWidth, highH))
+
+            val peakLevel = peaks[i].coerceIn(0f, 1f)
+            if (peakLevel > 0.05f) {
+                val py = (size.height - peakLevel * size.height).coerceIn(0f, size.height - peakPx)
+                drawRect(Pal.Cream, Offset(x, py), Size(barWidth, peakPx))
+            }
         }
     }
 }
