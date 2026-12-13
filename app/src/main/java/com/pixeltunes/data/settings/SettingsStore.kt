@@ -14,10 +14,18 @@ class SettingsStore(ctx: Context) {
     private val _wifiOnly = MutableStateFlow(sp.getBoolean("wifi_only", false))
     val wifiOnly: StateFlow<Boolean> = _wifiOnly
 
-    private val _providers = MutableStateFlow(
-        sp.getStringSet("providers", null)?.toSet() ?: defaultProviders
-    )
+    private val _providers = MutableStateFlow(loadProviders())
     val providers: StateFlow<Set<String>> = _providers
+
+    private fun loadProviders(): Set<String> {
+        val stored = sp.getStringSet("providers", null)?.toSet()
+        if (!sp.getBoolean("providers_seeded_v2", false)) {
+            val seeded = if (stored == null) defaultProviders else stored + setOf("YouTube Music", "Piped", "Spotify")
+            sp.edit().putStringSet("providers", seeded).putBoolean("providers_seeded_v2", true).apply()
+            return seeded
+        }
+        return stored ?: defaultProviders
+    }
 
     private val _spotifyClientId = MutableStateFlow(sp.getString("spotify_client_id", "") ?: "")
     val spotifyClientId: StateFlow<String> = _spotifyClientId

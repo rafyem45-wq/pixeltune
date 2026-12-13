@@ -5,6 +5,8 @@ import com.pixeltunes.data.db.TrackEntity
 import com.pixeltunes.data.provider.ResolverRegistry
 import com.pixeltunes.data.provider.SpotifyClient
 import com.pixeltunes.data.provider.StreamSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class PreparedTrack(
     val track: TrackEntity,
@@ -24,7 +26,7 @@ class MediaPreparer(
         var track = input
         try {
             if (spotify.configured) {
-                spotify.enrich(track)?.let { meta ->
+                withTimeoutOrNull(8_000) { spotify.enrich(track) }?.let { meta ->
                     track = track.copy(
                         title = meta.title.ifBlank { track.title },
                         artist = meta.artist.ifBlank { track.artist },
@@ -36,9 +38,17 @@ class MediaPreparer(
                     )
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
         }
-        val sources = try { resolvers.resolve(track) } catch (e: Exception) { emptyList() }
+        val sources = try {
+            resolvers.resolve(track)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
         val chosen = sources.firstOrNull { !it.isPreview } ?: sources.firstOrNull()
         if (chosen != null) {
             track = track.copy(
@@ -68,6 +78,8 @@ class MediaPreparer(
                     track.previewOnly
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
         }
         return PreparedTrack(track, sources)

@@ -84,7 +84,7 @@ class PipedApi(client: OkHttpClient, private val settings: SettingsStore) {
             settings.pipedInstances.value.split(',', '\n').forEach { add(it) }
             settings.customResolvers.value.split(',', '\n').forEach { add(it) }
         }
-        return (DEFAULTS + extra)
+        return (extra + DEFAULTS)
             .map { it.trim().trimEnd('/') }
             .filter { it.startsWith("http://") || it.startsWith("https://") }
             .distinct()
@@ -170,6 +170,7 @@ class PipedApi(client: OkHttpClient, private val settings: SettingsStore) {
 }
 
 fun youtubeVideoId(raw: String): String? {
+    if (!raw.contains("watch") && !raw.contains("youtu.be/")) return null
     val fromQuery = raw.substringAfter("v=", "").substringBefore('&')
     if (fromQuery.isNotBlank()) return fromQuery
     val last = raw.substringAfterLast('/').substringBefore('?')
@@ -270,7 +271,13 @@ class ResolverRegistry(
     }
 
     suspend fun resolve(track: TrackEntity): List<StreamSource> {
-        val fresh = try { resolveFresh(track) } catch (e: Exception) { emptyList() }
+        val fresh = try {
+            withTimeoutOrNull(15_000) { resolveFresh(track) } ?: emptyList()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
         val now = System.currentTimeMillis()
         val stored = track.streamUrl?.takeIf {
             it.isNotBlank() && (track.streamExpiresAt == 0L || track.streamExpiresAt > now + 60_000)
@@ -293,14 +300,10 @@ class ResolverRegistry(
 
     private suspend fun resolveFresh(track: TrackEntity): List<StreamSource> {
         val remoteId = track.id.substringAfter(':', "")
-        val direct = resolvers.firstOrNull { it.id == track.resolverId }
-            ?: resolvers.firstOrNull { it.displayName == track.provider?.substringBefore('+') }
-
-        if (remoteId.isNotBlank() && (direct != null || track.resolverId != null)) {
-            val order = LinkedHashSet<AudioResolver>()
-            direct?.let { order += it }
-            order += resolvers
-            for (r in order) {
+        val idPrefix = track.id.substringBefore(':')
+        val idIsYouTube = resolvers.any { it.displayName == idPrefix }
+        if (remoteId.isNotBlank() && idIsYouTube) {
+            for (r in resolvers) {
                 val sources = try { r.resolve(remoteId) } catch (e: Exception) { emptyList() }
                 if (sources.isNotEmpty()) return sources
             }
@@ -336,6 +339,15 @@ class ResolverRegistry(
         val aa = normText(track.artist)
         val ba = normText(candidate.artist)
         val artistScore = if (aa.isNotBlank() && ba.isNotBlank() && (aa.contains(ba) || ba.contains(aa))) 1 else 0
-        return titleScore + artistScore
+        var total = titleScore + artistScore
+        if (track.durationMs > 0 && candidate.durationMs > 0) {
+            val diff = kotlin.math.abs(track.durationMs - candidate.durationMs)
+            total += when {
+                diff <= 8_000 -> 1
+                diff > 30_000 -> -2
+                else -> 0
+            }
+        }
+        return total
     }
 }

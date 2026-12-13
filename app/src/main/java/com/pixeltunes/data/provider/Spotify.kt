@@ -4,6 +4,7 @@ import android.util.Base64
 import com.pixeltunes.BuildConfig
 import com.pixeltunes.data.db.TrackEntity
 import com.pixeltunes.data.settings.SettingsStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -106,6 +107,8 @@ class SpotifyClient(client: OkHttpClient, private val settings: SettingsStore) {
                     tokenExpiresAt = System.currentTimeMillis() + parsed.expiresIn.coerceAtLeast(0) * 1000L
                     parsed.accessToken
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 null
             }
@@ -122,6 +125,8 @@ class SpotifyClient(client: OkHttpClient, private val settings: SettingsStore) {
             ).execute().use { response ->
                 if (response.isSuccessful) response.body?.string() else null
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             null
         }
@@ -151,7 +156,7 @@ class SpotifyClient(client: OkHttpClient, private val settings: SettingsStore) {
             "artist:${track.artist}"
         ).filter { it.substringAfter(':').isNotBlank() }.joinToString(" ")
         if (query.isBlank()) return null
-        val results = try { search(query, 6) } catch (e: Exception) { emptyList() }
+        val results = try { search(query, 6) } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
         if (results.isEmpty()) return null
         val wantedTitle = normText(track.title)
         val wantedArtist = normText(track.artist)

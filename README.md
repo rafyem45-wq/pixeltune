@@ -44,7 +44,9 @@ Runtime overrides live in **Settings** (stored in SharedPreferences):
 - Visualizer on/off, bar count (16-64) and intensity (0.6-2.0).
 
 Spotify is optional. Missing credentials, HTTP 429 rate limits and network errors
-are swallowed by the enrichment step so playback never stops.
+are swallowed by the enrichment step so playback never stops. For personal builds
+only: a client secret embedded in an APK is not secret, so do not publish a build
+that contains real Spotify credentials.
 
 ## Visualizer
 
@@ -88,7 +90,7 @@ git push -u origin main
 ```
 
 Then open the repo -> Actions -> "Build APK". On success download the
-`PixelTunes-v0.1.*` release / `app-debug` artifact. On failure open the run; the
+`PixelTunes-v0.2.*` release / `app-debug` artifact. On failure open the run; the
 "Show errors only" step prints the errors.
 
 Local assembly (requires Android SDK, Gradle 8.10.x; there is no Gradle wrapper):

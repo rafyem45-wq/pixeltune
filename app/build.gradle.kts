@@ -24,7 +24,7 @@ android {
         applicationId = "com.pixeltunes"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
+        versionCode = 2
         versionName = "0.2.0"
 
         buildConfigField("String", "SPOTIFY_CLIENT_ID", quoted(spotifyClientId))
