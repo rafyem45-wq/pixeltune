@@ -1,0 +1,19 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permission": {
+    "bash": {
+      "*": "ask",
+      "git *": "allow",
+      "ls *": "allow",
+      "cat *": "allow",
+      "grep *": "allow",
+      "gradle*": "deny",
+      "./gradlew*": "deny",
+      "curl*": "deny",
+      "wget*": "deny",
+      "sdkmanager*": "deny",
+      "npm *": "deny",
+      "pip *": "deny"
+    }
+  }
+}
