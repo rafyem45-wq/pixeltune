@@ -1,8 +1,5 @@
 package com.pixeltunes.ui
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,9 +44,6 @@ fun SettingsScreen() {
     val vizIntensity by settings.visualizerIntensity.collectAsState()
     var session by remember { mutableLongStateOf(0L) }
     var cacheSize by remember { mutableLongStateOf(0L) }
-    val micPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -111,7 +105,6 @@ fun SettingsScreen() {
         PText("VISUALIZER", color = Pal.Blue, bold = true)
         PixelToggle("Cava-style spectrum bars", vizEnabled) { on ->
             settings.setVisualizerEnabled(on)
-            if (on) micPermission.launch(Manifest.permission.RECORD_AUDIO)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PixelButton("BARS $vizBars", {
@@ -127,7 +120,7 @@ fun SettingsScreen() {
             }, color = Pal.Plum)
         }
         PText(
-            "Real FFT when RECORD_AUDIO is granted; smooth synthetic fallback otherwise. Default is off to save battery.",
+            "Smooth playback-synced spectrum bars. Default is off to save battery.",
             size = 12.sp,
             color = Pal.Silver
         )

@@ -1,8 +1,5 @@
 package com.pixeltunes.ui
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -21,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,10 +60,6 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     val vizBars by settings.visualizerBars.collectAsState()
     val vizIntensity by settings.visualizerIntensity.collectAsState()
     var lyrics by remember { mutableStateOf<String?>(null) }
-    var permissionRev by remember { mutableIntStateOf(0) }
-    val micPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { permissionRev++ }
 
     LaunchedEffect(ui.mediaId) {
         lyrics = null
@@ -109,11 +101,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PixelButton(
                     if (vizEnabled) "VIZ ON" else "VIZ",
-                    {
-                        val next = !vizEnabled
-                        settings.setVisualizerEnabled(next)
-                        if (next) micPermission.launch(Manifest.permission.RECORD_AUDIO)
-                    },
+                    { settings.setVisualizerEnabled(!vizEnabled) },
                     color = if (vizEnabled) Pal.Lime else Pal.Plum
                 )
                 PixelButton("X", onClose, color = Pal.Plum)
@@ -158,7 +146,8 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 bars = vizBars,
                 intensity = vizIntensity,
                 modifier = Modifier.fillMaxWidth(),
-                refreshKey = permissionRev
+                positionMs = ui.positionMs,
+                durationMs = ui.durationMs
             )
             Spacer(Modifier.height(8.dp))
         }

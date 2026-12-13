@@ -124,9 +124,13 @@ class PlayerController(private val ctx: Context, scope: CoroutineScope) {
     }
 
     private fun withController(block: (MediaController) -> Unit) {
-        val runOnMain = {
+        val runOnMain: () -> Unit = {
             val c = controller
-            if (c != null) block(c) else pending.add(block)
+            if (c != null) {
+                block(c)
+            } else {
+                pending.add(block)
+            }
         }
         if (Looper.myLooper() == Looper.getMainLooper()) {
             runOnMain()
