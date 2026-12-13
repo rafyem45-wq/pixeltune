@@ -2,9 +2,13 @@ package com.pixeltunes.player
 
 import android.content.ComponentName
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -13,7 +17,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+private const val TAG = "PlayerController"
 
 data class PlayerUi(
     val hasMedia: Boolean = false,
@@ -39,11 +46,22 @@ class PlayerController(private val ctx: Context, scope: CoroutineScope) {
     private val _ui = MutableStateFlow(PlayerUi())
     val ui: StateFlow<PlayerUi> = _ui.asStateFlow()
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var controller: MediaController? = null
     private val pending = mutableListOf<(MediaController) -> Unit>()
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
+            refresh()
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            val item = controller?.currentMediaItem
+            Log.e(
+                TAG,
+                "Player error code=${error.errorCodeName} mediaId=${item?.mediaId} uri=${item?.localConfiguration?.uri}: ${error.message}",
+                error
+            )
             refresh()
         }
     }
@@ -60,11 +78,12 @@ class PlayerController(private val ctx: Context, scope: CoroutineScope) {
                 pending.clear()
                 refresh()
             } catch (e: Exception) {
+                Log.e(TAG, "Failed to connect MediaController to PlaybackService", e)
             }
         }, ContextCompat.getMainExecutor(ctx))
 
         scope.launch {
-            while (true) {
+            while (isActive) {
                 delay(500)
                 val c = controller
                 if (c != null && (c.isPlaying || c.playbackState == Player.STATE_BUFFERING)) refresh()
@@ -105,14 +124,48 @@ class PlayerController(private val ctx: Context, scope: CoroutineScope) {
     }
 
     private fun withController(block: (MediaController) -> Unit) {
-        val c = controller
-        if (c != null) block(c) else pending.add(block)
+        val runOnMain = {
+            val c = controller
+            if (c != null) block(c) else pending.add(block)
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            runOnMain()
+        } else {
+            mainHandler.post(runOnMain)
+        }
     }
 
-    fun playQueue(items: List<MediaItem>, startIndex: Int) = withController { c ->
-        c.setMediaItems(items, startIndex, 0L)
-        c.prepare()
-        c.play()
+    fun playQueue(items: List<MediaItem>, startIndex: Int) {
+        if (items.isEmpty()) {
+            Log.w(TAG, "playQueue ignored: empty items list")
+            return
+        }
+        val valid = mutableListOf<MediaItem>()
+        var adjustedIndex = 0
+        items.forEachIndexed { idx, item ->
+            val uri = item.localConfiguration?.uri?.toString()
+            if (uri.isNullOrBlank()) {
+                Log.w(TAG, "Skipping MediaItem without valid URI: mediaId=${item.mediaId} title=${item.mediaMetadata.title}")
+            } else {
+                if (idx == startIndex) adjustedIndex = valid.size
+                valid += item
+            }
+        }
+        if (valid.isEmpty()) {
+            Log.e(TAG, "playQueue aborted: no MediaItem had a playable URI (inputCount=${items.size})")
+            return
+        }
+        val safeIndex = adjustedIndex.coerceIn(0, valid.lastIndex)
+        val target = valid[safeIndex]
+        Log.d(
+            TAG,
+            "Queuing ${valid.size} item(s) at index=$safeIndex mediaId=${target.mediaId} uri=${target.localConfiguration?.uri}"
+        )
+        withController { c ->
+            c.setMediaItems(valid, safeIndex, 0L)
+            c.prepare()
+            c.play()
+        }
     }
 
     fun toggle() = withController { if (it.isPlaying) it.pause() else it.play() }
