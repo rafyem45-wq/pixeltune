@@ -50,7 +50,7 @@ private const val RESOLVE_TIMEOUT_MS = 45_000L
 private const val MAX_SEARCH_PIPED_INSTANCES = 5
 private const val INNERTUBE_TIMEOUT_MS = 12_000L
 
-private val json = Json {
+private val resolverJson = Json {
     ignoreUnknownKeys = true
     isLenient = true
     coerceInputValues = true
@@ -333,7 +333,7 @@ private fun extractJsonError(body: String): String? {
     val trimmed = body.trimStart()
     if (!trimmed.startsWith("{")) return null
     return try {
-        val obj = json.decodeFromString<JsonObject>(trimmed)
+        val obj = resolverJson.decodeFromString<JsonObject>(trimmed)
         val err = (obj["error"] as? JsonPrimitive)?.contentOrNull
             ?: (obj["message"] as? JsonPrimitive)?.contentOrNull
         err?.takeIf { it.isNotBlank() }
@@ -499,7 +499,7 @@ private class InvidiousApi(client: OkHttpClient, private val settings: SettingsS
                     return SearchOutcome.Miss
                 }
                 val items = try {
-                    json.decodeFromString<List<InvidiousSearchItem>>(res.body)
+                    resolverJson.decodeFromString<List<InvidiousSearchItem>>(res.body)
                 } catch (e: Exception) {
                     Log.w(TAG, "Invidious search parse error on $base (HTTP ${res.httpCode}): ${e.message}")
                     cooldowns[base] = System.currentTimeMillis() + INSTANCE_COOLDOWN_MS
@@ -555,7 +555,7 @@ private class InvidiousApi(client: OkHttpClient, private val settings: SettingsS
             }
             is FetchResult.Ok -> {
                 val parsed = try {
-                    json.decodeFromString<InvidiousVideo>(res.body)
+                    resolverJson.decodeFromString<InvidiousVideo>(res.body)
                 } catch (e: Exception) {
                     val apiErr = extractJsonError(res.body)
                     Log.w(
@@ -831,7 +831,7 @@ class PipedApi(client: OkHttpClient, private val settings: SettingsStore) {
                     return SearchOutcome.Miss
                 }
                 val parsed = try {
-                    json.decodeFromString<PipedSearch>(res.body)
+                    resolverJson.decodeFromString<PipedSearch>(res.body)
                 } catch (e: Exception) {
                     Log.w(TAG, "Piped search($filter) parse error on $base (HTTP ${res.httpCode}): ${e.message}")
                     cooldowns[base] = System.currentTimeMillis() + INSTANCE_COOLDOWN_MS
@@ -883,7 +883,7 @@ class PipedApi(client: OkHttpClient, private val settings: SettingsStore) {
             }
             is FetchResult.Ok -> {
                 val parsed = try {
-                    json.decodeFromString<PipedStreams>(res.body)
+                    resolverJson.decodeFromString<PipedStreams>(res.body)
                 } catch (e: Exception) {
                     val apiErr = extractJsonError(res.body)
                     Log.w(
@@ -1132,7 +1132,7 @@ private fun PipedStreams.toStreamSources(
     return (audio + muxed + hlsSource).distinctBy { it.url }
 }
 
-private fun normText(s: String): String = s.lowercase()
+private fun normMatchText(s: String): String = s.lowercase()
     .replace(Regex("\\(.*?\\)|\\[.*?\\]"), " ")
     .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
     .replace(Regex("\\s+"), " ")
@@ -1159,7 +1159,7 @@ class InnerTubeStreamExtractor : StreamExtractor {
         excludeUrls: Set<String>
     ): List<StreamSource> {
         val root = try {
-            json.parseToJsonElement(playerResponseBody).jsonObject
+            resolverJson.parseToJsonElement(playerResponseBody).jsonObject
         } catch (e: Exception) {
             Log.w(TAG, "InnerTube player parse failed: ${e.message}")
             return emptyList()
@@ -1486,7 +1486,7 @@ class InnerTubeAudioResolver(
 
     private fun parseSearchResults(body: String, limit: Int): List<RemoteTrack> {
         val root = try {
-            json.parseToJsonElement(body).jsonObject
+            resolverJson.parseToJsonElement(body).jsonObject
         } catch (e: Exception) {
             Log.w(TAG, "InnerTube search parse failed: ${e.message}")
             return emptyList()
@@ -1812,8 +1812,8 @@ class ResolverRegistry(
             .toSet()
     }
     private fun score(track: TrackEntity, candidate: RemoteTrack): Int {
-        val a = normText(track.title)
-        val b = normText(candidate.title)
+        val a = normMatchText(track.title)
+        val b = normMatchText(candidate.title)
         if (b.isBlank()) return 0
             val titleScore = when {
                 a.isBlank() -> 1
@@ -1831,9 +1831,9 @@ class ResolverRegistry(
                 }
             }
             if (titleScore == 0) return 0
-                val aa = normText(track.artist)
-                val aaPrimary = normText(track.artist.substringBefore(',').substringBefore('&'))
-                val ba = normText(candidate.artist.replace(Regex("\\s*-\\s*Topic$", RegexOption.IGNORE_CASE), ""))
+                val aa = normMatchText(track.artist)
+                val aaPrimary = normMatchText(track.artist.substringBefore(',').substringBefore('&'))
+                val ba = normMatchText(candidate.artist.replace(Regex("\\s*-\\s*Topic$", RegexOption.IGNORE_CASE), ""))
                 val artistScore = when {
                     aa.isBlank() -> 1
                     ba.isNotBlank() && (aa.contains(ba) || ba.contains(aa)) -> 2
