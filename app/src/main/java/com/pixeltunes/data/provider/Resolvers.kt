@@ -14,21 +14,33 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import okhttp3.CacheControl
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
+private const val TAG = "PixelTunesResolver"
 private const val DIAG_TAG = "PixelTunesDiag"
 private const val INSTANCE_CONNECT_TIMEOUT_MS = 4_000L
 private const val INSTANCE_READ_TIMEOUT_MS = 8_000L
@@ -36,6 +48,14 @@ private const val INSTANCE_TIMEOUT_MS = 9_000L
 private const val INSTANCE_COOLDOWN_MS = 60_000L
 private const val RESOLVE_TIMEOUT_MS = 45_000L
 private const val MAX_SEARCH_PIPED_INSTANCES = 5
+private const val INNERTUBE_TIMEOUT_MS = 12_000L
+
+private val json = Json {
+    ignoreUnknownKeys = true
+    isLenient = true
+    coerceInputValues = true
+    explicitNulls = false
+}
 
 private val hlsSupported: Boolean by lazy {
     try {
@@ -152,14 +172,21 @@ private sealed class FetchResult {
     ) : FetchResult()
 }
 
-private suspend fun fetchText(http: OkHttpClient, url: String, skipCache: Boolean): FetchResult {
+private suspend fun fetchText(
+    http: OkHttpClient,
+    url: String,
+    skipCache: Boolean,
+    headers: Map<String, String> = emptyMap(),
+    timeoutMs: Long = INSTANCE_TIMEOUT_MS
+): FetchResult {
     val result = try {
-        withTimeoutOrNull(INSTANCE_TIMEOUT_MS) {
+        withTimeoutOrNull(timeoutMs) {
             suspendCancellableCoroutine<FetchResult> { cont ->
                 val reqBuilder = Request.Builder()
                     .url(url)
                     .header("Accept", "application/json, text/plain, */*")
                     .header("Accept-Language", "en-US,en;q=0.9")
+                headers.forEach { (k, v) -> reqBuilder.header(k, v) }
                 if (skipCache) reqBuilder.cacheControl(CacheControl.FORCE_NETWORK)
                 val call = http.newCall(reqBuilder.build())
                 cont.invokeOnCancellation { call.cancel() }
@@ -232,7 +259,74 @@ private suspend fun fetchText(http: OkHttpClient, url: String, skipCache: Boolea
     } catch (e: Exception) {
         FetchResult.Fail("${e.javaClass.simpleName}: ${e.message}")
     }
-    return result ?: FetchResult.Fail("timeout after ${INSTANCE_TIMEOUT_MS}ms")
+    return result ?: FetchResult.Fail("timeout after ${timeoutMs}ms")
+}
+
+private suspend fun postJson(
+    http: OkHttpClient,
+    url: String,
+    bodyJson: String,
+    headers: Map<String, String> = emptyMap(),
+    timeoutMs: Long = INSTANCE_TIMEOUT_MS,
+    skipCache: Boolean = true
+): FetchResult {
+    val result = try {
+        withTimeoutOrNull(timeoutMs) {
+            suspendCancellableCoroutine<FetchResult> { cont ->
+                val reqBuilder = Request.Builder()
+                    .url(url)
+                    .post(bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .header("Accept", "application/json, text/plain, */*")
+                    .header("Accept-Language", "en-US,en;q=0.9")
+                headers.forEach { (k, v) -> reqBuilder.header(k, v) }
+                if (skipCache) reqBuilder.cacheControl(CacheControl.FORCE_NETWORK)
+                val call = http.newCall(reqBuilder.build())
+                cont.invokeOnCancellation { call.cancel() }
+                call.enqueue(object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        val msg = e.message ?: e.javaClass.simpleName
+                        val blocked = msg.contains("Wi-Fi only", ignoreCase = true)
+                        if (cont.isActive) {
+                            cont.resume(FetchResult.Fail("${e.javaClass.simpleName}: $msg", networkBlocked = blocked))
+                        }
+                    }
+
+                    override fun onResponse(call: Call, response: Response) {
+                        response.use { r ->
+                            val body = try { r.body?.string() } catch (e: Exception) { null }
+                            if (!r.isSuccessful) {
+                                val errSnippet = body?.trim()?.take(200)?.replace(Regex("\\s+"), " ").orEmpty()
+                                val detail = buildString {
+                                    append("HTTP ").append(r.code)
+                                    if (r.message.isNotBlank()) append(' ').append(r.message)
+                                    if (errSnippet.isNotBlank()) append(" body=").append(errSnippet)
+                                }
+                                if (cont.isActive) cont.resume(FetchResult.Fail(detail, httpCode = r.code))
+                                return
+                            }
+                            if (body.isNullOrBlank()) {
+                                if (cont.isActive) cont.resume(FetchResult.Fail("HTTP ${r.code} empty response body", httpCode = r.code))
+                                return
+                            }
+                            val trimmed = body.trimStart()
+                            val ct = r.header("Content-Type").orEmpty()
+                            if (ct.contains("text/html", ignoreCase = true) || ct.contains("application/xhtml", ignoreCase = true) || trimmed.startsWith("<")) {
+                                val snippet = trimmed.take(120).replace(Regex("\\s+"), " ")
+                                if (cont.isActive) cont.resume(FetchResult.Fail("HTTP ${r.code} non-JSON response (ct=$ct): $snippet", httpCode = r.code))
+                                return
+                            }
+                            if (cont.isActive) cont.resume(FetchResult.Ok(body, r.code))
+                        }
+                    }
+                })
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        FetchResult.Fail("${e.javaClass.simpleName}: ${e.message}")
+    }
+    return result ?: FetchResult.Fail("timeout after ${timeoutMs}ms")
 }
 
 private fun extractJsonError(body: String): String? {
@@ -655,6 +749,7 @@ private class InvidiousApi(client: OkHttpClient, private val settings: SettingsS
 }
 
 class PipedApi(client: OkHttpClient, private val settings: SettingsStore) {
+    internal val rawClient: OkHttpClient = client
     private val http = client.newBuilder()
         .connectTimeout(INSTANCE_CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         .readTimeout(INSTANCE_READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
@@ -1037,9 +1132,231 @@ private fun PipedStreams.toStreamSources(
     return (audio + muxed + hlsSource).distinctBy { it.url }
 }
 
-class YouTubeMusicResolver(private val api: PipedApi) : AudioResolver {
+private fun normText(s: String): String = s.lowercase()
+    .replace(Regex("\\(.*?\\)|\\[.*?\\]"), " ")
+    .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+    .replace(Regex("\\s+"), " ")
+    .trim()
+
+internal interface PipedApiProvider {
+    val pipedApi: PipedApi
+}
+
+interface StreamExtractor {
+    fun extract(
+        playerResponseBody: String,
+        displayName: String,
+        resolverId: String,
+        excludeUrls: Set<String> = emptySet()
+    ): List<StreamSource>
+}
+
+class InnerTubeStreamExtractor : StreamExtractor {
+    override fun extract(
+        playerResponseBody: String,
+        displayName: String,
+        resolverId: String,
+        excludeUrls: Set<String>
+    ): List<StreamSource> {
+        val root = try {
+            json.parseToJsonElement(playerResponseBody).jsonObject
+        } catch (e: Exception) {
+            Log.w(TAG, "InnerTube player parse failed: ${e.message}")
+            return emptyList()
+        }
+
+        val playability = root["playabilityStatus"]?.asObjectOrNull()
+        val status = playability?.string("status")
+        if (status != null && !status.equals("OK", ignoreCase = true)) {
+            val reason = playability.string("reason") ?: playability.string("messages")
+            Log.w(TAG, "InnerTube playability not OK: status=$status reason=${reason.orEmpty().take(160)}")
+            return emptyList()
+        }
+
+        val streamingData = root["streamingData"]?.asObjectOrNull() ?: return emptyList()
+        val now = System.currentTimeMillis()
+        val formats = buildList {
+            streamingData["adaptiveFormats"]?.asArrayOrNull()?.forEach { add(it) }
+            streamingData["formats"]?.asArrayOrNull()?.forEach { add(it) }
+        }
+
+        val audio = ArrayList<StreamSource>(formats.size)
+        val muxed = ArrayList<StreamSource>(2)
+        var skippedCipher = 0
+        var skippedCleartext = 0
+        var skippedExpired = 0
+
+        for (el in formats) {
+            val fmt = el.asObjectOrNull() ?: continue
+            val rawUrl = fmt.string("url")?.trim().orEmpty()
+            val mimeType = fmt.string("mimeType")
+            val bitrate = fmt.int("bitrate")
+            val audioQuality = fmt.string("audioQuality")
+            val hasAudio = mimeType?.startsWith("audio/", ignoreCase = true) == true || !audioQuality.isNullOrBlank()
+            val hasVideo = mimeType?.startsWith("video/", ignoreCase = true) == true && audioQuality.isNullOrBlank()
+            val isAudioOnly = hasAudio && !mimeType.orEmpty().contains("video/", ignoreCase = true)
+
+            if (rawUrl.isBlank()) {
+                val hasCipher = !fmt.string("signatureCipher").isNullOrBlank() || !fmt.string("cipher").isNullOrBlank()
+                if (hasCipher) skippedCipher++
+                continue
+            }
+            val resolved = resolveHttpUrl(rawUrl, "https://music.youtube.com") ?: continue
+            if (resolved in excludeUrls) continue
+            if (!isStreamUrlPermitted(resolved)) {
+                skippedCleartext++
+                continue
+            }
+            if (isHlsStream(resolved, mimeType) && !hlsSupported) continue
+
+            val exp = expiryOf(resolved, now)
+            if (exp <= now + 60_000L) {
+                skippedExpired++
+                continue
+            }
+
+            val source = StreamSource(
+                url = resolved,
+                provider = displayName,
+                resolverId = resolverId,
+                mimeType = mimeType,
+                bitrate = bitrate,
+                isPreview = false,
+                expiresAt = exp,
+                headers = mapOf(
+                    "Accept" to "*/*",
+                    "User-Agent" to INNERTUBE_UA,
+                    "Origin" to "https://music.youtube.com",
+                    "Referer" to "https://music.youtube.com/"
+                )
+            )
+            if (isAudioOnly) audio += source else if (hasAudio && !hasVideo) audio += source else if (hasAudio) muxed += source
+        }
+
+        val sortedAudio = audio.distinctBy { it.url }.sortedWith(
+            compareByDescending<StreamSource> { audioScore(it.mimeType) }
+                .thenByDescending { it.url.startsWith("https://") }
+                .thenByDescending { it.bitrate }
+        )
+        val sortedMuxed = muxed.distinctBy { it.url }.sortedWith(
+            compareByDescending<StreamSource> { it.url.startsWith("https://") }
+                .thenByDescending { it.bitrate }
+        )
+
+        val hls = streamingData.string("hlsManifestUrl")?.let { resolveHttpUrl(it, "https://music.youtube.com") }
+            ?.takeIf { hlsSupported && isStreamUrlPermitted(it) && it !in excludeUrls }
+            ?.let {
+                StreamSource(
+                    url = it,
+                    provider = displayName,
+                    resolverId = resolverId,
+                    mimeType = "application/x-mpegURL",
+                    expiresAt = now + 2 * 60 * 60 * 1000L,
+                    headers = mapOf("Accept" to "*/*", "User-Agent" to INNERTUBE_UA)
+                )
+            }
+
+        val combined = (sortedAudio + sortedMuxed + listOfNotNull(hls)).distinctBy { it.url }
+        if (combined.isEmpty()) {
+            Log.w(TAG, "InnerTube extractor produced 0 usable streams (formats=${formats.size}, cipher=$skippedCipher, cleartext=$skippedCleartext, expired=$skippedExpired)")
+        } else {
+            Log.d(TAG, "InnerTube extractor: audio=${sortedAudio.size} muxed=${sortedMuxed.size} hls=${if (hls != null) 1 else 0} (cipher=$skippedCipher, expired=$skippedExpired)")
+        }
+        return combined
+    }
+
+    private fun audioScore(mimeType: String?): Int {
+        val m = mimeType?.lowercase().orEmpty()
+        return when {
+            "audio/mp4" in m || "m4a" in m -> 4
+            "audio/webm" in m && "opus" in m -> 3
+            "audio/webm" in m -> 2
+            "audio/" in m -> 1
+            else -> 0
+        }
+    }
+}
+
+private fun JsonElement?.asObjectOrNull(): JsonObject? = this as? JsonObject
+private fun JsonElement?.asArrayOrNull(): JsonArray? = this as? JsonArray
+private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+private fun JsonObject.int(key: String): Int = (this[key] as? JsonPrimitive)?.intOrNull
+    ?: (this[key] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.toInt() ?: 0
+private fun JsonObject.long(key: String): Long = (this[key] as? JsonPrimitive)?.longOrNull
+    ?: (this[key] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.toLong() ?: 0L
+private fun JsonObject.bool(key: String): Boolean = (this[key] as? JsonPrimitive)?.booleanOrNull ?: false
+
+private const val INNERTUBE_API_KEY = "AIzaSyA8eiZmM1FaDVjRy-df2KTyQ_vz_yYM39w"
+private const val INNERTUBE_UA = "com.google.android.apps.youtube.music/7.29.52 (Linux; U; Android 13) gzip"
+private const val INNERTUBE_WEB_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+
+private data class InnerTubeClientProfile(
+    val name: String,
+    val clientName: String,
+    val clientVersion: String,
+    val userAgent: String,
+    val apiKey: String = INNERTUBE_API_KEY,
+    val extraParams: String? = null,
+    val androidSdkVersion: Int? = null,
+    val platform: String? = null
+) {
+    fun context(videoId: String? = null): String = buildString {
+        append("{\"context\":{\"client\":{")
+        append("\"clientName\":\"").append(clientName).append("\"")
+        append(",\"clientVersion\":\"").append(clientVersion).append("\"")
+        append(",\"hl\":\"en\",\"gl\":\"US\"")
+        if (platform != null) append(",\"platform\":\"").append(platform).append("\"")
+        if (androidSdkVersion != null) append(",\"androidSdkVersion\":").append(androidSdkVersion)
+        append("}},\"contentCheckOk\":true,\"racyCheckOk\":true")
+        if (videoId != null) append(",\"videoId\":\"").append(escapeJson(videoId)).append("\"")
+        append("}")
+    }
+
+    fun searchBody(query: String): String = buildString {
+        append("{\"context\":{\"client\":{")
+        append("\"clientName\":\"").append(clientName).append("\"")
+        append(",\"clientVersion\":\"").append(clientVersion).append("\"")
+        append(",\"hl\":\"en\",\"gl\":\"US\"")
+        if (platform != null) append(",\"platform\":\"").append(platform).append("\"")
+        if (androidSdkVersion != null) append(",\"androidSdkVersion\":").append(androidSdkVersion)
+        append("}}")
+        append(",\"query\":\"").append(escapeJson(query)).append("\"")
+        append(",\"params\":\"EgWKAQIIAWoKEAoQCRADEAQQBQ%3D%3D\"")
+        append("}")
+    }
+
+    fun headers(): Map<String, String> = buildMap {
+        put("User-Agent", userAgent)
+        put("X-Goog-Api-Format-Version", "1")
+        put("X-YouTube-Client-Name", when (clientName) {
+            "ANDROID" -> "3"
+            "IOS" -> "5"
+            "WEB_REMIX" -> "67"
+            else -> "1"
+        })
+        put("X-YouTube-Client-Version", clientVersion)
+        put("Origin", "https://music.youtube.com")
+        put("Referer", "https://music.youtube.com/")
+    }
+}
+
+private fun escapeJson(s: String): String = buildString(s.length + 8) {
+    for (c in s) {
+        when (c) {
+            '\\' -> append("\\\\")
+            '"' -> append("\\\"")
+            '\n' -> append("\\n")
+            '\r' -> append("\\r")
+            '\t' -> append("\\t")
+            else -> if (c.code < 0x20) append(String.format("\\u%04x", c.code)) else append(c)
+        }
+    }
+}
+
+class YouTubeMusicResolver(private val api: PipedApi) : AudioResolver, PipedApiProvider {
     override val id = "ytmusic"
     override val displayName = "YouTube Music"
+    override val pipedApi: PipedApi get() = api
 
     override suspend fun search(query: String, limit: Int): List<RemoteTrack> =
         api.search(query, "music_songs", limit)?.toTracks(displayName, id, limit).orEmpty()
@@ -1051,9 +1368,10 @@ class YouTubeMusicResolver(private val api: PipedApi) : AudioResolver {
         api.resolveStreamsWithFallback(remoteId, displayName, id, excludeUrls)
 }
 
-class PipedResolver(private val api: PipedApi) : AudioResolver {
+class PipedResolver(private val api: PipedApi) : AudioResolver, PipedApiProvider {
     override val id = "piped"
     override val displayName = "Piped"
+    override val pipedApi: PipedApi get() = api
 
     override suspend fun search(query: String, limit: Int): List<RemoteTrack> =
         api.search(query, "videos", limit)?.toTracks(displayName, id, limit).orEmpty()
@@ -1065,16 +1383,236 @@ class PipedResolver(private val api: PipedApi) : AudioResolver {
         api.resolveStreamsWithFallback(remoteId, displayName, id, excludeUrls)
 }
 
+class InnerTubeAudioResolver(
+    client: OkHttpClient,
+    private val extractor: StreamExtractor = InnerTubeStreamExtractor()
+) : AudioResolver {
+    override val id = "innertube"
+    override val displayName = "YouTube Music Direct"
+
+    private val http = client.newBuilder()
+        .callTimeout(INNERTUBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .build()
+
+    private val searchProfiles = listOf(
+        InnerTubeClientProfile(
+            name = "WEB_REMIX",
+            clientName = "WEB_REMIX",
+            clientVersion = "1.20240902.03.00",
+            userAgent = INNERTUBE_WEB_UA
+        ),
+        InnerTubeClientProfile(
+            name = "ANDROID",
+            clientName = "ANDROID",
+            clientVersion = "19.36.35",
+            userAgent = INNERTUBE_UA,
+            androidSdkVersion = 33,
+            platform = "MOBILE"
+        )
+    )
+
+    private val playerProfiles = listOf(
+        InnerTubeClientProfile(
+            name = "ANDROID",
+            clientName = "ANDROID",
+            clientVersion = "19.36.35",
+            userAgent = INNERTUBE_UA,
+            androidSdkVersion = 33,
+            platform = "MOBILE"
+        ),
+        InnerTubeClientProfile(
+            name = "IOS",
+            clientName = "IOS",
+            clientVersion = "19.36.1",
+            userAgent = "com.google.ios.youtube/19.36.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)"
+        ),
+        InnerTubeClientProfile(
+            name = "WEB_REMIX",
+            clientName = "WEB_REMIX",
+            clientVersion = "1.20240902.03.00",
+            userAgent = INNERTUBE_WEB_UA
+        )
+    )
+
+    override suspend fun search(query: String, limit: Int): List<RemoteTrack> {
+        val q = query.trim()
+        if (q.isBlank()) return emptyList()
+        for (profile in searchProfiles) {
+            val url = "https://music.youtube.com/youtubei/v1/search?prettyPrint=false&key=${profile.apiKey}"
+            when (val res = postJson(http, url, profile.searchBody(q), profile.headers(), timeoutMs = INNERTUBE_TIMEOUT_MS, skipCache = true)) {
+                is FetchResult.Fail -> {
+                    Log.w(TAG, "InnerTube search(${profile.name}) failed: ${res.reason}")
+                    if (res.networkBlocked) return emptyList()
+                }
+                is FetchResult.Ok -> {
+                    val tracks = parseSearchResults(res.body, limit)
+                    if (tracks.isNotEmpty()) {
+                        Log.d(TAG, "InnerTube search(${profile.name}) ok: ${tracks.size} item(s) for '$q'")
+                        return tracks
+                    }
+                    Log.d(TAG, "InnerTube search(${profile.name}) returned 0 items for '$q'")
+                }
+            }
+        }
+        return emptyList()
+    }
+
+    override suspend fun resolve(remoteId: String): List<StreamSource> = resolve(remoteId, emptySet())
+
+    override suspend fun resolve(remoteId: String, excludeUrls: Set<String>): List<StreamSource> {
+        val videoId = youtubeVideoId(remoteId) ?: remoteId.trim()
+        if (videoId.isBlank()) return emptyList()
+
+        for (profile in playerProfiles) {
+            val url = "https://music.youtube.com/youtubei/v1/player?prettyPrint=false&key=${profile.apiKey}"
+            when (val res = postJson(http, url, profile.context(videoId), profile.headers(), timeoutMs = INNERTUBE_TIMEOUT_MS, skipCache = true)) {
+                is FetchResult.Fail -> {
+                    Log.w(TAG, "InnerTube player(${profile.name}, $videoId) failed: ${res.reason}")
+                    if (res.networkBlocked) return emptyList()
+                }
+                is FetchResult.Ok -> {
+                    val sources = extractor.extract(res.body, displayName, id, excludeUrls)
+                        .filter { it.url !in excludeUrls }
+                    if (sources.isNotEmpty()) {
+                        Log.d(TAG, "InnerTube resolved $videoId via ${profile.name}: ${sources.size} source(s)")
+                        return sources
+                    }
+                }
+            }
+        }
+        Log.w(TAG, "InnerTube resolve returned no usable streams for $videoId (excluded=${excludeUrls.size})")
+        return emptyList()
+    }
+
+    private fun parseSearchResults(body: String, limit: Int): List<RemoteTrack> {
+        val root = try {
+            json.parseToJsonElement(body).jsonObject
+        } catch (e: Exception) {
+            Log.w(TAG, "InnerTube search parse failed: ${e.message}")
+            return emptyList()
+        }
+
+        val out = ArrayList<RemoteTrack>(limit)
+        val seen = HashSet<String>()
+
+        fun addTrack(videoId: String?, title: String?, artist: String?, durationText: String?, thumb: String?) {
+            val id = videoId?.takeIf { it.isNotBlank() } ?: return
+            if (!seen.add(id)) return
+            val safeTitle = title?.trim().orEmpty()
+            if (safeTitle.isBlank()) return
+            out += RemoteTrack(
+                provider = displayName,
+                remoteId = id,
+                title = safeTitle,
+                artist = artist?.trim().orEmpty(),
+                album = null,
+                durationMs = parseDurationMs(durationText),
+                coverUrl = thumb,
+                previewUrl = null,
+                resolverId = this.id
+            )
+        }
+
+        val shelves = root["contents"]?.asObjectOrNull()
+            ?.get("tabbedSearchResultsRenderer")?.asObjectOrNull()
+            ?.get("tabs")?.asArrayOrNull()
+            ?.firstOrNull()?.asObjectOrNull()
+            ?.get("tabRenderer")?.asObjectOrNull()
+            ?.get("content")?.asObjectOrNull()
+            ?.get("sectionListRenderer")?.asObjectOrNull()
+            ?.get("contents")?.asArrayOrNull()
+            .orEmpty()
+
+        for (sectionEl in shelves) {
+            val section = sectionEl.asObjectOrNull() ?: continue
+            val shelf = section["musicShelfRenderer"]?.asObjectOrNull()
+            val contents = shelf?.get("contents")?.asArrayOrNull() ?: continue
+            for (itemEl in contents) {
+                val mrlir = itemEl.asObjectOrNull()?.get("musicResponsiveListItemRenderer")?.asObjectOrNull() ?: continue
+                val videoId = mrlir["playlistItemData"]?.asObjectOrNull()?.string("videoId")
+                    ?: mrlir["overlay"]?.asObjectOrNull()
+                        ?.get("musicItemThumbnailOverlayRenderer")?.asObjectOrNull()
+                        ?.get("content")?.asObjectOrNull()
+                        ?.get("musicPlayButtonRenderer")?.asObjectOrNull()
+                        ?.get("playNavigationEndpoint")?.asObjectOrNull()
+                        ?.get("watchEndpoint")?.asObjectOrNull()
+                        ?.string("videoId")
+
+                val flexCols = mrlir["flexColumns"]?.asArrayOrNull().orEmpty()
+                val title = flexCols.getOrNull(0)?.asObjectOrNull()
+                    ?.get("musicResponsiveListItemFlexColumnRenderer")?.asObjectOrNull()
+                    ?.get("text")?.asObjectOrNull()?.let { extractRunsText(it) }
+                val subtitle = flexCols.getOrNull(1)?.asObjectOrNull()
+                    ?.get("musicResponsiveListItemFlexColumnRenderer")?.asObjectOrNull()
+                    ?.get("text")?.asObjectOrNull()?.let { extractRunsText(it) }
+                val (artist, durationText) = splitSubtitle(subtitle)
+
+                val thumb = mrlir["thumbnail"]?.asObjectOrNull()
+                    ?.get("musicThumbnailRenderer")?.asObjectOrNull()
+                    ?.get("thumbnail")?.asObjectOrNull()
+                    ?.get("thumbnails")?.asArrayOrNull()
+                    ?.lastOrNull()?.asObjectOrNull()?.string("url")
+
+                addTrack(videoId, title, artist, durationText, thumb)
+                if (out.size >= limit) return out
+            }
+        }
+        return out
+    }
+
+    private fun extractRunsText(textObj: JsonObject): String? {
+        val runs = textObj["runs"]?.asArrayOrNull()
+        if (runs != null && !runs.isEmpty()) {
+            return runs.mapNotNull { run ->
+                run.asObjectOrNull()?.string("text")
+            }.joinToString("").trim().ifBlank { null }
+        }
+        return textObj.string("simpleText")
+    }
+
+    private fun splitSubtitle(subtitle: String?): Pair<String?, String?> {
+        if (subtitle.isNullOrBlank()) return null to null
+        val parts = subtitle.split(" • ", " · ", " | ").map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return null to null
+        val duration = parts.lastOrNull()?.takeIf { it.matches(Regex("^\\d{1,2}:\\d{2}(:\\d{2})?$")) }
+        val artist = parts.firstOrNull { it != duration && !it.equals("Song", true) && !it.equals("Video", true) }
+        return artist to duration
+    }
+
+    private fun parseDurationMs(text: String?): Long {
+        if (text.isNullOrBlank()) return 0L
+        val parts = text.trim().split(":").mapNotNull { it.toLongOrNull() }
+        if (parts.isEmpty()) return 0L
+        return when (parts.size) {
+            3 -> ((parts[0] * 3600) + (parts[1] * 60) + parts[2]) * 1000L
+            2 -> ((parts[0] * 60) + parts[1]) * 1000L
+            1 -> parts[0] * 1000L
+            else -> 0L
+        }
+    }
+}
+
 class ResolverRegistry(
     private val resolvers: List<AudioResolver>,
     private val settings: SettingsStore
 ) {
-    val names: List<String> get() = resolvers.map { it.displayName }
+    private val innerTube: InnerTubeAudioResolver? =
+        resolvers.filterIsInstance<PipedApiProvider>().firstOrNull()?.let {
+            InnerTubeAudioResolver(it.pipedApi.rawClient)
+        }
+
+    private val effectiveResolvers: List<AudioResolver>
+        get() = buildList {
+            innerTube?.let { add(it) }
+            resolvers.forEach { if (it.id != "innertube") add(it) }
+        }
+
+    val names: List<String> get() = effectiveResolvers.map { it.displayName }.distinct()
 
     suspend fun search(query: String, limit: Int = 15): List<RemoteTrack> = coroutineScope {
         val enabled = settings.providers.value
-        resolvers
-            .filter { it.displayName in enabled }
+        effectiveResolvers
+            .filter { it.id == "innertube" || it.displayName in enabled }
             .map { r ->
                 async {
                     try {
@@ -1156,7 +1694,8 @@ class ResolverRegistry(
         val triedRemoteIds = HashSet<String>()
         val remoteId = track.id.substringAfter(':', "")
         val idPrefix = track.id.substringBefore(':')
-        val directResolver = resolvers.firstOrNull { it.displayName == idPrefix }
+        val allResolvers = effectiveResolvers
+        val directResolver = allResolvers.firstOrNull { it.displayName == idPrefix || it.id == idPrefix.lowercase() }
         if (remoteId.isNotBlank() && directResolver != null) {
             triedRemoteIds += remoteId
             val directSources = try {
@@ -1185,10 +1724,13 @@ class ResolverRegistry(
             simplifiedQuery.takeIf { it.isNotBlank() && it != primaryQuery }
         )
 
-        val orderedResolvers = if (!track.resolverId.isNullOrBlank()) {
-            resolvers.sortedByDescending { it.id == track.resolverId }
-        } else {
-            resolvers
+        val orderedResolvers = buildList {
+            val preferred = track.resolverId?.takeIf { it.isNotBlank() }
+            if (preferred != null) {
+                allResolvers.filter { it.id == preferred }.forEach { add(it) }
+            }
+            // InnerTube first (if not already added), then configured resolvers as fallback chain.
+            allResolvers.forEach { if (it !in this) add(it) }
         }
 
         for (query in queries) {
