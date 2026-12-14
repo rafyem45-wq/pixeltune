@@ -1852,3 +1852,4 @@ class ResolverRegistry(
                 }
                 return total
     }
+}
