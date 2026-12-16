@@ -77,7 +77,6 @@ class PlaybackService : MediaSessionService() {
         val tap = SpectrumTap()
         val sink = DefaultAudioSink.Builder(this)
             .setAudioProcessors(arrayOf<AudioProcessor>(tap))
-            .setOffloadMode(DefaultAudioSink.OFFLOAD_MODE_DISABLED)
             .build()
         val renderers = RenderersFactory { handler, _, audioListener, _, _ ->
             arrayOf<Renderer>(
