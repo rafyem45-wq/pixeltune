@@ -28,6 +28,8 @@ class ProviderRegistry(
             map[k] = if (old == null) t else {
                 val takeNewStream = t.full && !old.full
                 old.copy(
+                    provider = if (takeNewStream) t.provider else old.provider,
+                    remoteId = if (takeNewStream) t.remoteId else old.remoteId,
                     album = old.album ?: t.album,
                     coverUrl = old.coverUrl ?: t.coverUrl,
                     previewUrl = if (takeNewStream) t.previewUrl else (old.previewUrl ?: t.previewUrl),

@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.C
 import androidx.media3.session.MediaController
@@ -25,7 +26,8 @@ data class PlayerUi(
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val shuffle: Boolean = false,
-    val repeat: Int = Player.REPEAT_MODE_OFF
+    val repeat: Int = Player.REPEAT_MODE_OFF,
+    val error: String? = null
 )
 
 class PlayerController(private val ctx: Context, scope: CoroutineScope) {
@@ -34,9 +36,20 @@ class PlayerController(private val ctx: Context, scope: CoroutineScope) {
 
     private var controller: MediaController? = null
     private val pending = mutableListOf<(MediaController) -> Unit>()
+    private var lastError: String? = null
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
+            refresh()
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            lastError = error.message?.takeIf { it.isNotBlank() } ?: "Playback failed"
+            refresh()
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            lastError = null
             refresh()
         }
     }
@@ -79,7 +92,8 @@ class PlayerController(private val ctx: Context, scope: CoroutineScope) {
             positionMs = c.currentPosition.coerceAtLeast(0L),
             durationMs = if (dur == C.TIME_UNSET) 0L else dur.coerceAtLeast(0L),
             shuffle = c.shuffleModeEnabled,
-            repeat = c.repeatMode
+            repeat = c.repeatMode,
+            error = lastError
         )
     }
 
@@ -89,6 +103,7 @@ class PlayerController(private val ctx: Context, scope: CoroutineScope) {
     }
 
     fun playQueue(items: List<MediaItem>, startIndex: Int) = withController { c ->
+        lastError = null
         c.setMediaItems(items, startIndex, 0L)
         c.prepare()
         c.play()

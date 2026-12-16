@@ -21,14 +21,21 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.pixeltunes.PixelTunesApp
+import com.pixeltunes.data.provider.YouTubeMusicProvider
+import com.pixeltunes.data.provider.youtubeVideoId
+import com.pixeltunes.data.settings.NetworkGuard
 import com.pixeltunes.di.USER_AGENT
+import java.io.IOException
 
 /** Routes http(s) through the audio cache, everything else (content://, file://) straight through. */
 private class RoutingDataSource(
     private val remote: DataSource,
-    private val local: DataSource
+    private val local: DataSource,
+    private val youtube: YouTubeMusicProvider,
+    private val guard: NetworkGuard
 ) : DataSource {
     private var active: DataSource? = null
+    private var activeYoutubeVideoId: String? = null
 
     override fun addTransferListener(transferListener: TransferListener) {
         remote.addTransferListener(transferListener)
@@ -36,13 +43,65 @@ private class RoutingDataSource(
     }
 
     override fun open(dataSpec: DataSpec): Long {
-        val scheme = dataSpec.uri.scheme
-        active = if (scheme == "http" || scheme == "https") remote else local
+        runCatching { active?.close() }
+        active = null
+        activeYoutubeVideoId = null
+
+        val uri = dataSpec.uri
+        val videoId = youtubeVideoId(uri)
+        if (videoId != null) {
+            if (!guard.allowed()) throw IOException("Wi-Fi only mode is on")
+            return openYoutube(dataSpec, videoId)
+        }
+
+        val scheme = uri.scheme
+        active = if (scheme == "http" || scheme == "https") {
+            if (!guard.allowed()) throw IOException("Wi-Fi only mode is on")
+            remote
+        } else local
         return active!!.open(dataSpec)
     }
 
-    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
-        active!!.read(buffer, offset, length)
+    private fun openYoutube(dataSpec: DataSpec, videoId: String): Long {
+        val firstUrl = youtube.resolveStream(videoId)
+        try {
+            return openResolved(dataSpec, firstUrl, videoId)
+        } catch (e: IOException) {
+            resetRemote()
+            youtube.invalidateStream(videoId)
+        }
+        val freshUrl = youtube.resolveStream(videoId, force = true)
+        return try {
+            openResolved(dataSpec, freshUrl, videoId)
+        } catch (e: IOException) {
+            resetRemote()
+            youtube.invalidateStream(videoId)
+            throw e
+        }
+    }
+
+    private fun openResolved(dataSpec: DataSpec, url: String, videoId: String): Long {
+        runCatching { remote.close() }
+        active = remote
+        activeYoutubeVideoId = videoId
+        return remote.open(dataSpec.withUri(Uri.parse(url)))
+    }
+
+    private fun resetRemote() {
+        runCatching { remote.close() }
+        active = null
+        activeYoutubeVideoId = null
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        val source = active ?: throw IOException("No active data source")
+        return try {
+            source.read(buffer, offset, length)
+        } catch (e: IOException) {
+            activeYoutubeVideoId?.let { youtube.invalidateStream(it) }
+            throw e
+        }
+    }
 
     override fun getUri(): Uri? = active?.uri
 
@@ -54,6 +113,7 @@ private class RoutingDataSource(
             active?.close()
         } finally {
             active = null
+            activeYoutubeVideoId = null
         }
     }
 }
@@ -71,7 +131,12 @@ class PlaybackService : MediaSessionService() {
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         val local = DefaultDataSource.Factory(this)
         val routed = DataSource.Factory {
-            RoutingDataSource(cached.createDataSource(), local.createDataSource())
+            RoutingDataSource(
+                cached.createDataSource(),
+                local.createDataSource(),
+                app.container.youtube,
+                app.container.guard
+            )
         }
 
         val tap = SpectrumTap()

@@ -1,5 +1,6 @@
 package com.pixeltunes.ui
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,10 +48,15 @@ import com.pixeltunes.ui.theme.Pal
 
 @Composable
 fun AppRoot() {
-    val app = LocalContext.current.applicationContext as PixelTunesApp
+    val ctx = LocalContext.current
+    val app = ctx.applicationContext as PixelTunesApp
     val ui by app.player.ui.collectAsState()
     var tab by remember { mutableIntStateOf(0) }
     var showNow by remember { mutableStateOf(false) }
+
+    LaunchedEffect(ui.error) {
+        ui.error?.let { Toast.makeText(ctx, "Playback failed: $it", Toast.LENGTH_LONG).show() }
+    }
 
     BackHandler(showNow) { showNow = false }
 

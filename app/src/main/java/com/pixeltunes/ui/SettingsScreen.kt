@@ -64,6 +64,6 @@ fun SettingsScreen() {
         c.registry.names.forEach { name ->
             GlassToggle(name, name in providers) { c.settings.setProvider(name, it) }
         }
-        PText("Metadata + 30s previews only. Covers are tiny and cached.", size = 12.sp, color = Pal.Silver)
+        PText("Metadata + previews. YouTube Music plays full tracks. Covers are tiny and cached.", size = 12.sp, color = Pal.Silver)
     }
 }

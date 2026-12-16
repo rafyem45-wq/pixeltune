@@ -11,6 +11,7 @@ import com.pixeltunes.data.provider.DeezerProvider
 import com.pixeltunes.data.provider.ItunesProvider
 import com.pixeltunes.data.provider.MusicBrainzProvider
 import com.pixeltunes.data.provider.ProviderRegistry
+import com.pixeltunes.data.provider.YouTubeMusicProvider
 import com.pixeltunes.data.repo.LibraryRepository
 import com.pixeltunes.data.repo.LyricsRepository
 import com.pixeltunes.data.settings.NetworkGuard
@@ -33,7 +34,11 @@ class AppContainer(private val ctx: Context) {
         .cache(Cache(File(ctx.cacheDir, "http"), 50L * 1024 * 1024))
         .addInterceptor(Interceptor { chain ->
             if (!guard.allowed()) throw IOException("Wi-Fi only mode is on")
-            chain.proceed(chain.request().newBuilder().header("User-Agent", USER_AGENT).build())
+            val request = chain.request()
+            val withAgent = if (request.header("User-Agent") == null) {
+                request.newBuilder().header("User-Agent", USER_AGENT).build()
+            } else request
+            chain.proceed(withAgent)
         })
         .addNetworkInterceptor(Interceptor { chain ->
             val resp = chain.proceed(chain.request())
@@ -54,8 +59,15 @@ class AppContainer(private val ctx: Context) {
 
     val library = LibraryRepository(ctx, dao)
     val lyrics = LyricsRepository(client, dao)
+    val youtube = YouTubeMusicProvider(client, ctx)
     val registry = ProviderRegistry(
-        listOf(AudiusProvider(client), DeezerProvider(client), ItunesProvider(client), MusicBrainzProvider(client)),
+        listOf(
+            youtube,
+            AudiusProvider(client),
+            DeezerProvider(client),
+            ItunesProvider(client),
+            MusicBrainzProvider(client)
+        ),
         settings
     )
 
