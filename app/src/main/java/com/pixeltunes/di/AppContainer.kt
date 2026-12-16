@@ -52,6 +52,8 @@ class AppContainer(private val ctx: Context) {
         })
         .build()
 
+    val downloadClient: OkHttpClient = client.newBuilder().cache(null).build()
+
     val db: AppDb = Room.databaseBuilder(ctx, AppDb::class.java, "pixeltunes.db")
         .fallbackToDestructiveMigration()
         .build()

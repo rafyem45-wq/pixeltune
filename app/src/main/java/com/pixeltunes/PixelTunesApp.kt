@@ -3,6 +3,7 @@ package com.pixeltunes
 import android.app.Application
 import coil.Coil
 import coil.ImageLoader
+import com.pixeltunes.data.download.DownloadManager
 import com.pixeltunes.di.AppContainer
 import com.pixeltunes.player.PlayerController
 import kotlinx.coroutines.CoroutineScope
@@ -14,6 +15,9 @@ class PixelTunesApp : Application() {
         private set
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val player: PlayerController by lazy { PlayerController(this, appScope) }
+    val downloads: DownloadManager by lazy {
+        DownloadManager(this, container.downloadClient, container.youtube, appScope)
+    }
 
     override fun onCreate() {
         super.onCreate()

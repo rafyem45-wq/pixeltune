@@ -1,5 +1,8 @@
 package com.pixeltunes.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +35,10 @@ fun SettingsScreen() {
     val c = app.container
     val wifiOnly by c.settings.wifiOnly.collectAsState()
     val providers by c.settings.providers.collectAsState()
+    val folder by app.downloads.folder.collectAsState()
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) app.downloads.setFolder(uri)
+    }
     var session by remember { mutableLongStateOf(0L) }
     var cacheSize by remember { mutableLongStateOf(0L) }
 
@@ -65,5 +72,17 @@ fun SettingsScreen() {
             GlassToggle(name, name in providers) { c.settings.setProvider(name, it) }
         }
         PText("Metadata + previews. YouTube Music plays full tracks. Covers are tiny and cached.", size = 12.sp, color = Pal.Silver)
+
+        Spacer(Modifier.height(16.dp))
+        PText("Downloads", color = Pal.Pink, bold = true)
+        val folderLabel = folder?.let { Uri.parse(it).lastPathSegment ?: it } ?: "No folder selected"
+        PText("Folder: $folderLabel", size = 12.sp, color = Pal.Silver, maxLines = 1)
+        Spacer(Modifier.height(4.dp))
+        GlassButton(
+            if (folder == null) "Choose folder" else "Change folder",
+            { folderPicker.launch(null) },
+            color = Pal.Blue
+        )
+        PText("Full tracks only. Preview clips are never downloaded.", size = 12.sp, color = Pal.Silver)
     }
 }

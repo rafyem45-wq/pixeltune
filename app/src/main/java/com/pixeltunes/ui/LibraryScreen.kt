@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pixeltunes.PixelTunesApp
 import com.pixeltunes.data.db.TrackEntity
+import com.pixeltunes.data.download.toDownloadRequest
 import com.pixeltunes.data.provider.toMediaItem
 import com.pixeltunes.ui.components.PText
 import com.pixeltunes.ui.components.GlassButton
@@ -42,6 +43,7 @@ fun LibraryScreen() {
     var tab by remember { mutableIntStateOf(0) }
     var scanning by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val requestDownload = rememberDownloadRequester()
 
     fun scan() {
         scope.launch {
@@ -83,7 +85,12 @@ fun LibraryScreen() {
                     title = t.title,
                     subtitle = listOf(t.artist, t.album).filter { it.isNotBlank() }.joinToString(" - "),
                     coverUrl = t.coverUrl,
-                    onClick = { app.player.playQueue(list.map { it.toMediaItem() }, i) }
+                    onClick = { app.player.playQueue(list.map { it.toMediaItem() }, i) },
+                    trailing = {
+                        if (tab == 1) {
+                            DownloadButton(t.toDownloadRequest(), requestDownload)
+                        }
+                    }
                 )
             }
         }

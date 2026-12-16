@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pixeltunes.PixelTunesApp
+import com.pixeltunes.data.download.toDownloadRequest
 import com.pixeltunes.data.provider.RemoteTrack
 import com.pixeltunes.data.provider.toEntity
 import com.pixeltunes.data.provider.toMediaItem
@@ -38,6 +39,7 @@ fun SearchScreen() {
     val app = ctx.applicationContext as PixelTunesApp
     val c = app.container
     val scope = rememberCoroutineScope()
+    val requestDownload = rememberDownloadRequester()
 
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<RemoteTrack>>(emptyList()) }
@@ -105,6 +107,8 @@ fun SearchScreen() {
                                 Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).show()
                             }
                         }, color = Pal.Green)
+                        Spacer(Modifier.width(6.dp))
+                        DownloadButton(t.toDownloadRequest(), requestDownload)
                     }
                 )
             }

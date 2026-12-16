@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.pixeltunes.ui.theme.Pal
 
-enum class Ic { Play, Pause, Next, Prev, Shuffle, Repeat, RepeatOne, Library, Search, Settings, Close, Note }
+enum class Ic { Play, Pause, Next, Prev, Shuffle, Repeat, RepeatOne, Library, Search, Settings, Close, Note, Download, Check }
 
 /** Small vector icons drawn on a Canvas (no icon-library dependency). */
 @Composable
@@ -95,6 +95,16 @@ fun GlyphIcon(kind: Ic, modifier: Modifier = Modifier, tint: Color = Pal.Cream, 
                 line(0.62f, 0.22f, 0.62f, 0.68f)
                 line(0.62f, 0.22f, 0.82f, 0.30f)
                 drawCircle(tint, 0.13f * w, p(0.48f, 0.70f))
+            }
+            Ic.Download -> {
+                line(0.50f, 0.16f, 0.50f, 0.64f)
+                line(0.30f, 0.46f, 0.50f, 0.66f)
+                line(0.70f, 0.46f, 0.50f, 0.66f)
+                line(0.22f, 0.82f, 0.78f, 0.82f)
+            }
+            Ic.Check -> {
+                line(0.20f, 0.52f, 0.42f, 0.74f)
+                line(0.42f, 0.74f, 0.82f, 0.28f)
             }
         }
     }

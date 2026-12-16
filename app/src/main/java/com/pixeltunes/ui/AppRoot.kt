@@ -45,6 +45,7 @@ import com.pixeltunes.ui.components.PixelShape
 import com.pixeltunes.ui.components.glass
 import com.pixeltunes.ui.components.tapClickable
 import com.pixeltunes.ui.theme.Pal
+import kotlinx.coroutines.flow.collect
 
 @Composable
 fun AppRoot() {
@@ -56,6 +57,12 @@ fun AppRoot() {
 
     LaunchedEffect(ui.error) {
         ui.error?.let { Toast.makeText(ctx, "Playback failed: $it", Toast.LENGTH_LONG).show() }
+    }
+
+    LaunchedEffect(Unit) {
+        app.downloads.messages.collect { message ->
+            Toast.makeText(ctx, message, Toast.LENGTH_SHORT).show()
+        }
     }
 
     BackHandler(showNow) { showNow = false }

@@ -49,8 +49,15 @@ private data class StreamFormat(
     val itag: Int
 )
 
-private data class CachedStream(
+data class ResolvedAudio(
     val url: String,
+    val mimeType: String,
+    val contentLength: Long?,
+    val extension: String
+)
+
+private data class CachedStream(
+    val audio: ResolvedAudio,
     val expiresAtMs: Long
 )
 
@@ -120,13 +127,16 @@ class YouTubeMusicProvider(
         parseSearch(response, limit)
     }
 
+    fun resolveStream(videoId: String, force: Boolean = false): String =
+        resolveAudio(videoId, force).url
+
     @Synchronized
-    fun resolveStream(videoId: String, force: Boolean = false): String {
+    fun resolveAudio(videoId: String, force: Boolean = false): ResolvedAudio {
         val now = System.currentTimeMillis()
         if (force) {
             streamCache.remove(videoId)
         } else {
-            streamCache[videoId]?.takeIf { it.expiresAtMs > now + 15_000L }?.let { return it.url }
+            streamCache[videoId]?.takeIf { it.expiresAtMs > now + 15_000L }?.let { return it.audio }
         }
 
         val visitor = ensureVisitorData()
@@ -157,8 +167,14 @@ class YouTubeMusicProvider(
                 }
                 val expiresSeconds = streaming.long("expiresInSeconds")?.takeIf { it > 0 } ?: 3600L
                 val ttlMs = (expiresSeconds * 1000L - 120_000L).coerceAtLeast(30_000L)
-                streamCache[videoId] = CachedStream(format.url, System.currentTimeMillis() + ttlMs)
-                return format.url
+                val audio = ResolvedAudio(
+                    url = format.url,
+                    mimeType = format.mimeType,
+                    contentLength = format.contentLength,
+                    extension = audioExtension(format)
+                )
+                streamCache[videoId] = CachedStream(audio, System.currentTimeMillis() + ttlMs)
+                return audio
             } catch (e: IOException) {
                 errors += e.message?.takeIf { it.isNotBlank() } ?: "network error (${client.name})"
             } catch (e: Exception) {
@@ -404,6 +420,18 @@ class YouTubeMusicProvider(
             val width = obj.long("width") ?: Long.MAX_VALUE
             url to width
         }.minByOrNull { it.second }?.first
+    }
+
+    private fun audioExtension(format: StreamFormat): String {
+        val mime = format.mimeType.substringBefore(';').trim().lowercase()
+        return when {
+            mime == "audio/mp4" || mime == "audio/x-m4a" || mime == "audio/m4a" -> "m4a"
+            mime == "audio/webm" -> "webm"
+            mime == "audio/mpeg" || mime == "audio/mp3" -> "mp3"
+            mime == "audio/ogg" || mime == "audio/opus" -> "ogg"
+            mime == "video/mp4" || mime == "video/webm" -> if (format.audioOnly) "m4a" else mime.substringAfter('/')
+            else -> if (format.mimeType.contains("webm", ignoreCase = true)) "webm" else "m4a"
+        }
     }
 
     private fun selectFormat(streaming: JsonObject): StreamFormat? {

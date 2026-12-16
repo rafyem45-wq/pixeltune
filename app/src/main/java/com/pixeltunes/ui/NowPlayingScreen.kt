@@ -39,6 +39,10 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import coil.compose.AsyncImage
 import com.pixeltunes.PixelTunesApp
+import com.pixeltunes.data.db.TrackEntity
+import com.pixeltunes.data.download.DownloadRequest
+import com.pixeltunes.data.download.isFullYoutubeMedia
+import com.pixeltunes.data.download.toDownloadRequest
 import com.pixeltunes.ui.components.CavaVisualizer
 import com.pixeltunes.ui.components.Cover
 import com.pixeltunes.ui.components.GlassIconButton
@@ -69,12 +73,34 @@ fun parseLrc(raw: String): List<LrcLine> {
 fun NowPlayingScreen(onClose: () -> Unit) {
     val app = LocalContext.current.applicationContext as PixelTunesApp
     val ui by app.player.ui.collectAsState()
+    val requestDownload = rememberDownloadRequester()
     var lyrics by remember { mutableStateOf<String?>(null) }
+    var track by remember { mutableStateOf<TrackEntity?>(null) }
+    val downloadRequest = remember(ui.mediaId, track, ui.title, ui.artist, ui.mediaUri, ui.coverUrl) {
+        val entity = track?.takeIf { it.id == ui.mediaId }
+        if (entity != null) {
+            entity.toDownloadRequest()
+        } else {
+            val uri = ui.mediaUri
+            if (ui.mediaId.isBlank() || uri.isNullOrBlank()) null
+            else DownloadRequest(
+                id = ui.mediaId,
+                title = ui.title,
+                artist = ui.artist,
+                album = null,
+                mediaUri = uri,
+                coverUrl = ui.coverUrl,
+                full = isFullYoutubeMedia(uri)
+            )
+        }
+    }
 
     LaunchedEffect(ui.mediaId) {
         lyrics = null
+        track = null
         if (ui.mediaId.isNotEmpty()) {
             val e = app.container.dao.get(ui.mediaId)
+            track = e
             if (e != null) lyrics = app.container.lyrics.get(e)
         }
     }
@@ -120,7 +146,11 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     size = 13.sp,
                     textAlign = TextAlign.Center
                 )
-                Spacer(Modifier.size(44.dp))
+                if (downloadRequest != null) {
+                    DownloadButton(downloadRequest, requestDownload, size = 44.dp)
+                } else {
+                    Spacer(Modifier.size(44.dp))
+                }
             }
             Spacer(Modifier.height(14.dp))
             Cover(big, 210.dp, pixels = 56)
