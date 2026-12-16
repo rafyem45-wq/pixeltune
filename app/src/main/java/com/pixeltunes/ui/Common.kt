@@ -12,16 +12,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.pixeltunes.ui.components.Cover
 import com.pixeltunes.ui.components.PText
-import com.pixeltunes.ui.components.PixelCover
-import com.pixeltunes.ui.components.pixelClickable
-import com.pixeltunes.ui.components.pixelGlass
+import com.pixeltunes.ui.components.PixelShape
+import com.pixeltunes.ui.components.glass
+import com.pixeltunes.ui.components.tapClickable
 import com.pixeltunes.ui.theme.Pal
 
 fun requiredPermissions(): Array<String> =
@@ -52,26 +54,17 @@ fun TrackRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .pixelGlass(
-                fill = Pal.GlassMid,
-                border = Pal.RimLight,
-                rim = Pal.RimStrong,
-                thickness = 2.dp,
-                shadow = true
-            )
-            .pixelClickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .glass(PixelShape(3.dp))
+            .tapClickable(onClick = onClick)
+            .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        PixelCover(coverUrl, 48.dp)
+        Cover(coverUrl, 52.dp)
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            PText(title.ifBlank { "Unknown" }, bold = true, maxLines = 1, color = Pal.Cream)
-            if (subtitle.isNotBlank()) {
-                PText(subtitle, size = 12.sp, color = Pal.TextDim, maxLines = 1)
-            }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            PText(title.ifBlank { "Unknown" }, bold = true, maxLines = 1, size = 15.sp)
+            PText(subtitle, size = 12.sp, color = Pal.Silver, maxLines = 1)
         }
-        Spacer(Modifier.width(8.dp))
         trailing()
     }
 }

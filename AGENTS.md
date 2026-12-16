@@ -25,9 +25,12 @@ Room (KSP), OkHttp, kotlinx.serialization, Coil 2. No Hilt, no Retrofit, no WebV
 - When a build fails the user will paste the "Show errors only" output: fix exactly those errors,
   smallest possible change, touch nothing else.
 
-## UI rules
-- Only colors from Pal (ui/theme/Theme.kt). Square corners, hard borders, no gradients/soft shadows.
-- Images scaled with FilterQuality.None. Fonts: FontFamily.Monospace (swap for a bundled pixel font later).
+## UI rules (pixel + glass hybrid)
+- Pixel style: PixelShape (stepped corners), monospace font, covers decoded tiny and drawn with FilterQuality.None,
+  blocky cava bars and segmented progress bar, square-cap icons.
+- Glass style: translucent gradient surfaces with light edge (Modifier.glass), aurora gradient background (AppRoot),
+  blurred cover backdrop in the player.
+- Colors only from Pal (ui/theme/Theme.kt). Icons drawn in ui/components/Icons.kt (no icon library).
 
 ## Data-saving rules
 - Metadata goes through the shared OkHttp client (50MB cache, 24h forced max-age).

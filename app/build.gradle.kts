@@ -6,16 +6,6 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-fun quoted(value: String): String =
-    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-
-val spotifyClientId =
-    (project.findProperty("pixeltunes.spotifyClientId") as String?) ?: System.getenv("SPOTIFY_CLIENT_ID") ?: ""
-val spotifyClientSecret =
-    (project.findProperty("pixeltunes.spotifyClientSecret") as String?) ?: System.getenv("SPOTIFY_CLIENT_SECRET") ?: ""
-val pipedInstances =
-    (project.findProperty("pixeltunes.pipedInstances") as String?) ?: System.getenv("PIPED_INSTANCES") ?: ""
-
 android {
     namespace = "com.pixeltunes"
     compileSdk = 34
@@ -24,12 +14,8 @@ android {
         applicationId = "com.pixeltunes"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2.0"
-
-        buildConfigField("String", "SPOTIFY_CLIENT_ID", quoted(spotifyClientId))
-        buildConfigField("String", "SPOTIFY_CLIENT_SECRET", quoted(spotifyClientSecret))
-        buildConfigField("String", "PIPED_INSTANCES", quoted(pipedInstances))
+        versionCode = 1
+        versionName = "0.1.0"
     }
 
     buildTypes {
@@ -43,10 +29,7 @@ android {
         jvmTarget = "17"
         freeCompilerArgs += "-opt-in=androidx.media3.common.util.UnstableApi"
     }
-    buildFeatures {
-        compose = true
-        buildConfig = true
-    }
+    buildFeatures { compose = true }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
 

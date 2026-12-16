@@ -1,6 +1,5 @@
 package com.pixeltunes.ui
 
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -8,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -30,8 +28,7 @@ import com.pixeltunes.PixelTunesApp
 import com.pixeltunes.data.db.TrackEntity
 import com.pixeltunes.data.provider.toMediaItem
 import com.pixeltunes.ui.components.PText
-import com.pixeltunes.ui.components.PixelButton
-import com.pixeltunes.ui.components.pixelGlass
+import com.pixeltunes.ui.components.GlassButton
 import com.pixeltunes.ui.theme.Pal
 import kotlinx.coroutines.launch
 
@@ -64,31 +61,21 @@ fun LibraryScreen() {
 
     val list = if (tab == 0) local else saved
 
-    Column(Modifier.fillMaxSize().padding(14.dp)) {
-        PText("PIXELTUNES", size = 24.sp, color = Pal.Yellow, bold = true)
-        PText(
-            if (tab == 0) "${local.size} local track(s)" else "${saved.size} saved track(s)",
-            size = 11.sp,
-            color = Pal.TextDim
-        )
-        Spacer(Modifier.height(10.dp))
+    Column(Modifier.fillMaxSize().padding(12.dp)) {
+        PText("Your music", size = 28.sp, color = Pal.Cream, bold = true)
+        Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PixelButton("DEVICE", { tab = 0 }, color = if (tab == 0) Pal.Red else Pal.Ink)
-            PixelButton("SAVED", { tab = 1 }, color = if (tab == 1) Pal.Red else Pal.Ink)
-            PixelButton(if (scanning) "..." else "SCAN", { scan() }, color = Pal.Blue)
+            GlassButton("Device", { tab = 0 }, color = if (tab == 0) Pal.Red else Pal.Plum)
+            GlassButton("Saved", { tab = 1 }, color = if (tab == 1) Pal.Red else Pal.Plum)
+            GlassButton(if (scanning) "..." else "Scan", { scan() }, color = Pal.Blue)
         }
         Spacer(Modifier.height(12.dp))
         if (list.isEmpty()) {
             PText(
                 if (tab == 0) "No songs found. Allow audio permission, then press SCAN."
                 else "Nothing saved yet. Use + on a result in FIND.",
-                color = Pal.TextDim,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .pixelGlass(fill = Pal.GlassDark, border = Pal.RimLight, thickness = 1.dp, shadow = false)
-                    .padding(12.dp)
+                color = Pal.Lavender
             )
-            Spacer(Modifier.height(8.dp))
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(list, key = { _, t -> t.id }) { i, t ->
@@ -96,24 +83,7 @@ fun LibraryScreen() {
                     title = t.title,
                     subtitle = listOf(t.artist, t.album).filter { it.isNotBlank() }.joinToString(" - "),
                     coverUrl = t.coverUrl,
-                    onClick = {
-                        if (t.isLocal) {
-                            app.player.playQueue(list.map { it.toMediaItem() }, i)
-                        } else {
-                            scope.launch {
-                                val prepared = app.container.preparer.prepare(t)
-                                val best = prepared.best
-                                if (best == null) {
-                                    Toast.makeText(ctx, "No playable source found", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    if (best.isPreview) {
-                                        Toast.makeText(ctx, "Full stream unavailable - preview only", Toast.LENGTH_SHORT).show()
-                                    }
-                                    app.player.playQueue(listOf(prepared.track.toMediaItem(best.url)), 0)
-                                }
-                            }
-                        }
-                    }
+                    onClick = { app.player.playQueue(list.map { it.toMediaItem() }, i) }
                 )
             }
         }

@@ -148,3 +148,50 @@ class MusicBrainzProvider(private val client: OkHttpClient) : MetadataProvider {
         }
     }
 }
+
+// ---------- Audius (FULL-length tracks, free, no API key) ----------
+@Serializable
+data class AuResp(val data: List<AuTrack> = emptyList())
+
+@Serializable
+data class AuTrack(
+    val id: String = "",
+    val title: String = "",
+    val duration: Int = 0,
+    val user: AuUser? = null,
+    val artwork: AuArt? = null,
+    @SerialName("is_streamable") val isStreamable: Boolean = true
+)
+
+@Serializable
+data class AuUser(val name: String = "")
+
+@Serializable
+data class AuArt(@SerialName("150x150") val small: String? = null)
+
+class AudiusProvider(private val client: OkHttpClient) : MetadataProvider {
+    override val name = "Audius"
+    private val appName = "PixelTunes"
+
+    override suspend fun search(query: String, limit: Int): List<RemoteTrack> {
+        val url = "https://api.audius.co/v1/tracks/search".toHttpUrl().newBuilder()
+            .addQueryParameter("query", query)
+            .addQueryParameter("limit", limit.toString())
+            .addQueryParameter("app_name", appName)
+            .build()
+        val resp = json.decodeFromString<AuResp>(client.getString(url))
+        return resp.data.filter { it.id.isNotBlank() && it.isStreamable }.map {
+            RemoteTrack(
+                provider = name,
+                remoteId = it.id,
+                title = it.title,
+                artist = it.user?.name ?: "",
+                album = null,
+                durationMs = it.duration * 1000L,
+                coverUrl = it.artwork?.small,
+                previewUrl = "https://api.audius.co/v1/tracks/${it.id}/stream?app_name=$appName",
+                full = true
+            )
+        }
+    }
+}

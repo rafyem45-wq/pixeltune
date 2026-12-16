@@ -17,6 +17,31 @@ class ProviderRegistry(
             .filter { it.name in enabled }
             .map { p -> async { try { p.search(query) } catch (e: Exception) { emptyList() } } }
             .awaitAll()
-        mergeRemoteTracks(lists.flatten())
+        merge(lists.flatten())
     }
+
+    private fun merge(all: List<RemoteTrack>): List<RemoteTrack> {
+        val map = LinkedHashMap<String, RemoteTrack>()
+        for (t in all) {
+            val k = norm(t.title) + "|" + norm(t.artist)
+            val old = map[k]
+            map[k] = if (old == null) t else {
+                val takeNewStream = t.full && !old.full
+                old.copy(
+                    album = old.album ?: t.album,
+                    coverUrl = old.coverUrl ?: t.coverUrl,
+                    previewUrl = if (takeNewStream) t.previewUrl else (old.previewUrl ?: t.previewUrl),
+                    full = old.full || t.full,
+                    durationMs = if (old.durationMs > 0) old.durationMs else t.durationMs,
+                    sources = old.sources + t.sources
+                )
+            }
+        }
+        return map.values.toList()
+    }
+
+    private fun norm(s: String): String =
+        s.lowercase()
+            .replace(Regex("\\(.*?\\)|\\[.*?\\]"), "")
+            .replace(Regex("[^\\p{L}\\p{N}]"), "")
 }

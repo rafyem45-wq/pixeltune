@@ -1,9 +1,8 @@
 package com.pixeltunes.ui.components
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -15,10 +14,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,12 +28,16 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
@@ -46,55 +50,40 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.platform.LocalContext
 import com.pixeltunes.ui.theme.Pal
 
-/** Stepped pixel-glass surface: translucent fill, sharp outer border, 1dp inner rim, optional pixel drop depth. */
-fun Modifier.pixelGlass(
-    fill: Color = Pal.GlassMid,
-    border: Color = Pal.RimLight,
-    rim: Color = Pal.RimLight,
-    thickness: Dp = 2.dp,
-    shadow: Boolean = true
+/** Frosted-glass surface: translucent gradient fill + light edge highlight. */
+fun Modifier.glass(
+    shape: Shape = PixelShape(3.dp),
+    tint: Color = Color.White,
+    alpha: Float = 0.09f
 ): Modifier = this
-    .padding(end = if (shadow) 3.dp else 0.dp, bottom = if (shadow) 3.dp else 0.dp)
-    .drawBehind {
-        val b = thickness.toPx()
-        val s = 3.dp.toPx()
-        val r = 1.dp.toPx()
-        if (shadow) {
-            drawRect(Pal.ShadowDepth, topLeft = Offset(s, s), size = size)
-        }
-        val innerW = (size.width - 2 * b).coerceAtLeast(0f)
-        val innerH = (size.height - 2 * b).coerceAtLeast(0f)
-        // Fill translucent layer inside border
-        drawRect(fill, topLeft = Offset(b, b), size = Size(innerW, innerH))
-        // Sharp outer pixel frame
-        drawRect(border, topLeft = Offset.Zero, size = Size(size.width, b))
-        drawRect(border, topLeft = Offset(0f, size.height - b), size = Size(size.width, b))
-        drawRect(border, topLeft = Offset(0f, b), size = Size(b, innerH))
-        drawRect(border, topLeft = Offset(size.width - b, b), size = Size(b, innerH))
-        // Crisp 1dp frosted inner rim highlight (top & left)
-        if (innerW > 2 * r && innerH > 2 * r) {
-            drawRect(rim, topLeft = Offset(b, b), size = Size(innerW, r))
-            drawRect(rim, topLeft = Offset(b, b + r), size = Size(r, (innerH - r).coerceAtLeast(0f)))
-        }
-    }
+    .clip(shape)
+    .background(
+        Brush.linearGradient(
+            listOf(
+                tint.copy(alpha = alpha + 0.05f),
+                tint.copy(alpha = (alpha - 0.03f).coerceAtLeast(0.02f))
+            )
+        )
+    )
+    .border(
+        1.dp,
+        Brush.linearGradient(
+            listOf(
+                Color.White.copy(alpha = 0.40f),
+                Color.White.copy(alpha = 0.05f),
+                Color.White.copy(alpha = 0.18f)
+            )
+        ),
+        shape
+    )
 
-/** Backward-compatible pixel box backed by crisp pixel-glass geometry. */
-fun Modifier.pixelBox(
-    fill: Color = Pal.GlassDark,
-    border: Color = Pal.RimStrong,
-    thickness: Dp = 2.dp,
-    shadow: Boolean = true
-): Modifier = pixelGlass(
-    fill = fill,
-    border = border,
-    rim = Pal.RimLight,
-    thickness = thickness,
-    shadow = shadow
-)
-
-fun Modifier.pixelClickable(enabled: Boolean = true, onClick: () -> Unit): Modifier = composed {
+fun Modifier.tapClickable(enabled: Boolean = true, onClick: () -> Unit): Modifier = composed {
     clickable(
         interactionSource = remember { MutableInteractionSource() },
         indication = null,
@@ -127,7 +116,7 @@ fun PText(
 }
 
 @Composable
-fun PixelButton(
+fun GlassButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -136,88 +125,90 @@ fun PixelButton(
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val off by animateDpAsState(if (pressed) 2.dp else 0.dp, tween(70), label = "btnOff")
-    val targetTint = if (enabled) color.copy(alpha = 0.34f) else Pal.Gray.copy(alpha = 0.25f)
-    val targetBorder = if (enabled) color.copy(alpha = 0.90f) else Pal.Gray
-    val animFill by animateColorAsState(targetTint, tween(140), label = "btnFill")
-    val animBorder by animateColorAsState(targetBorder, tween(140), label = "btnBorder")
-
+    val shape = PixelShape(3.dp)
+    val a = if (enabled) 1f else 0.4f
     Box(
         modifier = modifier
-            .offset(off, off)
-            .pixelGlass(
-                fill = Pal.GlassDark,
-                border = animBorder,
-                rim = Pal.RimStrong,
-                thickness = 2.dp,
-                shadow = true
-            )
-            .drawBehind {
-                val inset = 2.dp.toPx()
-                drawRect(
-                    animFill,
-                    topLeft = Offset(inset, inset),
-                    size = Size((size.width - 2 * inset).coerceAtLeast(0f), (size.height - 2 * inset).coerceAtLeast(0f))
+            .scale(if (pressed) 0.96f else 1f)
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(color.copy(alpha = 0.95f * a), color.copy(alpha = 0.70f * a))
                 )
-            }
+            )
+            .border(
+                1.dp,
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.08f))
+                ),
+                shape
+            )
             .clickable(interactionSource = source, indication = null, enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 18.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        PText(text, bold = true, maxLines = 1, color = if (enabled) Pal.Cream else Pal.Silver)
+        PText(text, bold = true, maxLines = 1)
     }
 }
 
 @Composable
-fun PixelToggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    val boxFill by animateColorAsState(
-        if (checked) Pal.Lime.copy(alpha = 0.85f) else Pal.GlassDark,
-        tween(150),
-        label = "toggleFill"
-    )
-    val boxBorder by animateColorAsState(
-        if (checked) Pal.Lime else Pal.RimLight,
-        tween(150),
-        label = "toggleBorder"
-    )
-    val rowBorder by animateColorAsState(
-        if (checked) Pal.RimGreen else Pal.RimLight,
-        tween(150),
-        label = "toggleRowBorder"
-    )
+fun GlassIconButton(
+    kind: Ic,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 48.dp,
+    active: Boolean = false,
+    accent: Color = Pal.Pink
+) {
+    Box(
+        modifier
+            .size(size)
+            .glass(PixelShape(3.dp), tint = if (active) accent else Color.White, alpha = if (active) 0.30f else 0.10f)
+            .tapClickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        GlyphIcon(kind, size = size * 0.5f, tint = if (active) accent else Pal.Cream)
+    }
+}
+
+@Composable
+fun GlassToggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = 3.dp)
-            .pixelGlass(fill = Pal.GlassDark, border = rowBorder, thickness = 1.dp, shadow = false)
-            .pixelClickable { onChange(!checked) }
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .tapClickable { onChange(!checked) }
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             Modifier
-                .size(20.dp)
-                .pixelGlass(fill = boxFill, border = boxBorder, thickness = 2.dp, shadow = false)
-        )
-        Spacer(Modifier.width(12.dp))
-        PText(label, size = 14.sp, color = if (checked) Pal.Cream else Pal.TextDim)
+                .size(width = 46.dp, height = 26.dp)
+                .clip(PixelShape(2.dp))
+                .background(if (checked) Pal.Lime.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.15f))
+                .border(2.dp, Color.White.copy(alpha = 0.30f), PixelShape(2.dp))
+        ) {
+            Box(
+                Modifier
+                    .align(if (checked) Alignment.CenterEnd else Alignment.CenterStart)
+                    .padding(3.dp)
+                    .size(20.dp)
+                    .background(Pal.Cream)
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        PText(label, size = 15.sp)
     }
 }
 
 @Composable
-fun PixelProgressBar(
+fun GlassProgressBar(
     progress: Float,
     modifier: Modifier = Modifier,
-    color: Color = Pal.Lime,
-    height: Dp = 18.dp,
+    color: Color = Pal.Pink,
     onSeek: ((Float) -> Unit)? = null
 ) {
     val seek by rememberUpdatedState(onSeek)
-    var m = modifier
-        .fillMaxWidth()
-        .height(height)
-        .pixelGlass(fill = Pal.GlassDark, border = Pal.RimLight, thickness = 1.dp, shadow = false)
-        .padding(3.dp)
+    var m = modifier.fillMaxWidth().height(28.dp)
     if (onSeek != null) {
         m = m
             .pointerInput(Unit) {
@@ -230,86 +221,63 @@ fun PixelProgressBar(
             }
     }
     Canvas(m) {
-        val n = 24
-        val gap = 2.dp.toPx()
-        val w = ((size.width - gap * (n - 1)) / n).coerceAtLeast(1f)
-        val clamped = progress.coerceIn(0f, 1f)
-        val filled = (clamped * n).toInt()
+        val n = 28
+        val gap = 3.dp.toPx()
+        val bh = 14.dp.toPx()
+        val top = (size.height - bh) / 2f
+        val bw = (size.width - gap * (n - 1)) / n
+        val filled = (progress.coerceIn(0f, 1f) * n).toInt()
         for (i in 0 until n) {
-            val blockColor = when {
-                i < filled -> color
-                i == filled && clamped > 0f -> color.copy(alpha = 0.45f)
-                else -> Pal.GlassTint
-            }
-            val x = i * (w + gap)
-            drawRect(
-                color = blockColor,
-                topLeft = Offset(x, 0f),
-                size = Size(w, size.height)
-            )
-            if (i < filled) {
-                drawRect(
-                    color = Pal.RimLight,
-                    topLeft = Offset(x, 0f),
-                    size = Size(w, 1.dp.toPx())
-                )
-            }
+            val c = if (i < filled) lerp(color, Pal.Blue, i.toFloat() / n) else Color.White.copy(alpha = 0.16f)
+            drawRect(c, Offset(i * (bw + gap), top), Size(bw, bh))
         }
     }
 }
 
 @Composable
-fun PixelCover(url: String?, size: Dp, modifier: Modifier = Modifier) {
+fun Cover(url: String?, size: Dp, modifier: Modifier = Modifier, pixels: Int = 40) {
+    val shape = PixelShape(3.dp)
+    val ctx = LocalContext.current
     Box(
         modifier
             .size(size)
-            .pixelGlass(
-                fill = Pal.GlassPlum,
-                border = Pal.RimStrong,
-                rim = Pal.RimLight,
-                thickness = 2.dp,
-                shadow = true
-            )
-            .padding(2.dp),
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(Pal.Violet, Pal.Pink)))
+            .border(2.dp, Color.White.copy(alpha = 0.35f), shape),
         contentAlignment = Alignment.Center
     ) {
         if (url != null) {
+            // decode tiny, draw big with no smoothing => crisp pixel-art cover
             AsyncImage(
-                model = url,
+                model = ImageRequest.Builder(ctx).data(url).size(pixels).precision(Precision.EXACT).build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 filterQuality = FilterQuality.None,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            PText("♪", size = (size.value / 2.2f).sp, color = Pal.Pink, bold = true)
+            GlyphIcon(Ic.Note, size = size * 0.45f, tint = Pal.Cream)
         }
     }
 }
 
 @Composable
-fun PixelTextField(value: String, onValueChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
+fun GlassTextField(value: String, onValueChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
         singleLine = true,
-        textStyle = TextStyle(color = Pal.Cream, fontFamily = FontFamily.Monospace, fontSize = 15.sp),
-        cursorBrush = SolidColor(Pal.Yellow),
+        textStyle = TextStyle(color = Pal.Cream, fontFamily = FontFamily.Monospace, fontSize = 16.sp),
+        cursorBrush = SolidColor(Pal.Pink),
         modifier = modifier.fillMaxWidth(),
         decorationBox = { inner ->
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .pixelGlass(
-                        fill = Pal.GlassDark,
-                        border = Pal.RimBlue,
-                        rim = Pal.RimLight,
-                        thickness = 2.dp,
-                        shadow = true
-                    )
-                    .padding(horizontal = 12.dp, vertical = 11.dp)
+                    .glass(PixelShape(3.dp))
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
-                if (value.isEmpty()) PText(hint, color = Pal.Lavender, size = 15.sp)
+                if (value.isEmpty()) PText(hint, color = Pal.Lavender, size = 16.sp)
                 inner()
             }
         }

@@ -5,9 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -26,13 +26,11 @@ import com.pixeltunes.data.provider.RemoteTrack
 import com.pixeltunes.data.provider.toEntity
 import com.pixeltunes.data.provider.toMediaItem
 import com.pixeltunes.ui.components.PText
-import com.pixeltunes.ui.components.PixelButton
-import com.pixeltunes.ui.components.PixelTextField
-import com.pixeltunes.ui.components.pixelGlass
+import com.pixeltunes.ui.components.GlassButton
+import com.pixeltunes.ui.components.GlassTextField
 import com.pixeltunes.ui.theme.Pal
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 fun SearchScreen() {
@@ -53,10 +51,10 @@ fun SearchScreen() {
             loading = false
             return@LaunchedEffect
         }
-        delay(400)
+        delay(400) // debounce
         loading = true
         message = null
-        val r = withTimeoutOrNull(20_000) { c.catalog.search(query.trim()) } ?: emptyList()
+        val r = c.registry.search(query.trim())
         results = r
         loading = false
         if (r.isEmpty()) {
@@ -64,70 +62,42 @@ fun SearchScreen() {
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(14.dp)) {
-        PText("FIND", size = 24.sp, color = Pal.Yellow, bold = true)
-        PText("streams & previews across enabled sources", size = 11.sp, color = Pal.TextDim)
-        Spacer(Modifier.height(10.dp))
-        PixelTextField(query, { query = it }, "song or artist...")
+    Column(Modifier.fillMaxSize().padding(12.dp)) {
+        PText("Search", size = 28.sp, color = Pal.Cream, bold = true)
+        Spacer(Modifier.height(8.dp))
+        GlassTextField(query, { query = it }, "song or artist...")
         Spacer(Modifier.height(12.dp))
-        if (loading) {
-            PText(
-                "searching...",
-                color = Pal.Blue,
-                bold = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .pixelGlass(fill = Pal.GlassDark, border = Pal.RimBlue, thickness = 1.dp, shadow = false)
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
-            )
-            Spacer(Modifier.height(8.dp))
-        }
-        message?.let {
-            PText(
-                it,
-                color = Pal.TextDim,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .pixelGlass(fill = Pal.GlassDark, border = Pal.RimLight, thickness = 1.dp, shadow = false)
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
-            )
-            Spacer(Modifier.height(8.dp))
-        }
+        if (loading) PText("searching...", color = Pal.Blue)
+        message?.let { PText(it, color = Pal.Lavender) }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(results, key = { "${it.provider}:${it.remoteId}" }) { t ->
                 val sub = listOf(t.artist, t.album ?: "").filter { it.isNotBlank() }.joinToString(" - ")
-                val meta = buildString {
-                    append(sub)
-                    if (t.durationMs > 0) append("  ").append(fmt(t.durationMs))
-                    append("  [").append(t.sources.joinToString("+")).append("]")
-                }
                 TrackRow(
                     title = t.title,
-                    subtitle = meta,
+                    subtitle = sub + "  [" + t.sources.joinToString("+") + "]",
                     coverUrl = t.coverUrl,
                     onClick = {
-                        if (!c.guard.allowed()) {
+                        if (t.previewUrl == null) {
+                            Toast.makeText(ctx, "No preview for this track", Toast.LENGTH_SHORT).show()
+                        } else if (!c.guard.allowed()) {
                             Toast.makeText(ctx, "Wi-Fi only mode is on", Toast.LENGTH_SHORT).show()
                         } else {
                             scope.launch {
-                                val base = t.toEntity()
-                                c.dao.insertIgnore(base)
-                                val stored = c.dao.get(base.id) ?: base
-                                val prepared = c.preparer.prepare(stored)
-                                val best = prepared.best
-                                if (best == null) {
-                                    Toast.makeText(ctx, "No playable source found", Toast.LENGTH_SHORT).show()
-                                    return@launch
-                                }
-                                if (best.isPreview) {
-                                    Toast.makeText(ctx, "Full stream unavailable - preview only", Toast.LENGTH_SHORT).show()
-                                }
-                                app.player.playQueue(listOf(prepared.track.toMediaItem(best.url)), 0)
+                                val e = t.toEntity()
+                                c.dao.insertIgnore(e)
+                                app.player.playQueue(listOf(e.toMediaItem()), 0)
                             }
                         }
                     },
                     trailing = {
-                        PixelButton("+", {
+                        PText(
+                            if (t.full) "FULL" else "30s",
+                            size = 11.sp,
+                            color = if (t.full) Pal.Lime else Pal.Orange,
+                            bold = true
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        GlassButton("+", {
                             scope.launch {
                                 val e = t.toEntity()
                                 c.dao.insertIgnore(e)

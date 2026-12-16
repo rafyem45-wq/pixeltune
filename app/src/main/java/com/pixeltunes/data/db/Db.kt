@@ -1,7 +1,6 @@
 package com.pixeltunes.data.db
 
 import androidx.room.Dao
-import androidx.room.ColumnInfo
 import androidx.room.Database
 import androidx.room.Entity
 import androidx.room.Insert
@@ -26,13 +25,7 @@ data class TrackEntity(
     val lyrics: String?,
     val isLocal: Boolean,
     val favorite: Boolean,
-    val lastFetched: Long,
-    val resolverId: String? = null,
-    val streamUrl: String? = null,
-    @ColumnInfo(defaultValue = "0") val streamExpiresAt: Long = 0L,
-    val isrc: String? = null,
-    @ColumnInfo(defaultValue = "0") val releaseYear: Int = 0,
-    @ColumnInfo(defaultValue = "0") val previewOnly: Boolean = false
+    val lastFetched: Long
 )
 
 @Dao
@@ -61,27 +54,6 @@ abstract class TrackDao {
     @Query("UPDATE tracks SET lyrics = :lyrics WHERE id = :id")
     abstract suspend fun setLyrics(id: String, lyrics: String)
 
-    @Query("UPDATE tracks SET streamUrl = :streamUrl, streamExpiresAt = :expiresAt, resolverId = :resolverId, previewOnly = :previewOnly WHERE id = :id")
-    abstract suspend fun setStream(
-        id: String,
-        streamUrl: String?,
-        expiresAt: Long,
-        resolverId: String?,
-        previewOnly: Boolean
-    )
-
-    @Query("UPDATE tracks SET title = :title, artist = :artist, album = :album, coverUrl = :coverUrl, isrc = :isrc, releaseYear = :releaseYear, durationMs = :durationMs WHERE id = :id")
-    abstract suspend fun setMeta(
-        id: String,
-        title: String,
-        artist: String,
-        album: String,
-        coverUrl: String?,
-        isrc: String?,
-        releaseYear: Int,
-        durationMs: Long
-    )
-
     @Transaction
     open suspend fun replaceLocal(list: List<TrackEntity>) {
         deleteLocal()
@@ -89,7 +61,7 @@ abstract class TrackDao {
     }
 }
 
-@Database(entities = [TrackEntity::class], version = 2, exportSchema = false)
+@Database(entities = [TrackEntity::class], version = 1, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun trackDao(): TrackDao
 }
